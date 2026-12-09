@@ -1,0 +1,2518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+
+  <!-- ===== App settings: these make it installable on a phone's home screen ===== -->
+  <!-- The manifest: the app's name, icon and colours, for "Add to Home screen" -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <!-- The colour of the phone's top bar while the app is open -->
+  <meta name="theme-color" content="#071a2b">
+  <!-- iPhone and iPad read these instead of the manifest -->
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Planner">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <title>Project Planner</title>
+  <meta name="claude:search" content="A project planner for metal, wood working, renovation and vehicle jobs. Make projects with sub-projects, ordered steps, items needed and purchases with prices, and pin sub-projects onto a picture of the equipment. Dark, glowing glass look. Saves to your account so it works on phone and computer.">
+
+  <!-- ===================== PART 1: CSS (how it looks) ===================== -->
+  <style>
+    /* ---------- Theme colours ----------
+       These are "CSS variables". Change a value here and it changes everywhere
+       it's used: var(--accent) means "use the --accent colour". */
+    :root {
+      --accent: #5ef0ff;                         /* the glowing cyan */
+      --text: #eef6ff;                           /* main text: almost white */
+      --muted: rgba(238, 246, 255, 0.55);        /* softer text */
+      --glass: rgba(255, 255, 255, 0.06);        /* see-through panel colour */
+      --glass-strong: rgba(255, 255, 255, 0.10);
+      --line: rgba(255, 255, 255, 0.16);         /* thin borders */
+      --glow: 0 0 12px rgba(94, 240, 255, 0.55); /* a soft glow, used as a shadow */
+      color-scheme: dark;                        /* dark checkboxes, number boxes, etc. */
+    }
+
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;   /* the panel is only as tall as what's in it */
+      padding: 40px 16px;
+      /* Full-screen on a phone: keep clear of the notch and the home bar.
+         env(safe-area-inset-...) is how much room the phone needs on each side. */
+      padding-top: max(40px, env(safe-area-inset-top));
+      padding-bottom: max(40px, env(safe-area-inset-bottom));
+      margin: 0;
+      min-height: 100vh;
+      box-sizing: border-box;
+      /* Two layers: a faint grid on top of a deep blue-black glow.
+         The grid is drawn with two thin repeating lines (across and down). */
+      background:
+        linear-gradient(rgba(94, 240, 255, 0.05) 1px, transparent 1px) 0 0 / 40px 40px,
+        linear-gradient(90deg, rgba(94, 240, 255, 0.05) 1px, transparent 1px) 0 0 / 40px 40px,
+        radial-gradient(ellipse at top, #0c1d33 0%, #05070d 60%, #020306 100%);
+      background-attachment: fixed;
+    }
+
+    /* Two big blurry glowing blobs that drift slowly behind the app.
+       ::before and ::after are extra boxes CSS adds to the page without any HTML. */
+    body::before, body::after {
+      content: "";
+      position: fixed;
+      width: 420px;
+      height: 420px;
+      border-radius: 50%;
+      filter: blur(90px);
+      opacity: 0.35;
+      z-index: -1;               /* behind everything else */
+      animation: drift 18s ease-in-out infinite alternate;
+    }
+    body::before { background: #1f8fff; top: -120px; left: -100px; }
+    body::after  { background: #7b3cff; bottom: -140px; right: -100px; animation-delay: -9s; }
+
+    @keyframes drift {
+      from { transform: translate(0, 0); }
+      to   { transform: translate(120px, 80px); }
+    }
+
+    /* The main panel: frosted glass you can see the background through */
+    .app {
+      background: var(--glass);
+      backdrop-filter: blur(18px) saturate(140%);   /* blurs whatever is behind it */
+      -webkit-backdrop-filter: blur(18px) saturate(140%);
+      width: 100%;
+      max-width: 640px;
+      box-sizing: border-box;   /* width includes the padding and border, so it never sticks out */
+      padding: 28px;
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      box-shadow: 0 0 0 1px rgba(94, 240, 255, 0.08), 0 20px 60px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Title: spaced-out capitals with a white-to-cyan colour fade */
+    h1 {
+      margin-top: 0;
+      font-size: 26px;
+      letter-spacing: 6px;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #ffffff, var(--accent));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    h2 { margin: 0; font-size: 21px; letter-spacing: 1px; }
+    h3 { margin: 0; font-size: 17px; letter-spacing: 1px; }
+
+    /* Small all-caps section labels: "ORDER OF OPERATIONS", "PURCHASES" */
+    h4 {
+      margin: 22px 0 8px;
+      font-size: 11px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: var(--accent);
+      text-shadow: var(--glow);
+    }
+
+    form { display: flex; gap: 8px; margin: 8px 0 16px; }
+
+    input[type="text"], input[type="number"] {
+      flex: 1;              /* take up all leftover space in the row */
+      min-width: 0;
+      padding: 10px 12px;
+      font-size: 16px;
+      color: var(--text);
+      background: rgba(0, 0, 0, 0.25);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    input::placeholder { color: var(--muted); }
+
+    /* The box you're typing in lights up */
+    input[type="text"]:focus, input[type="number"]:focus {
+      border-color: var(--accent);
+      box-shadow: var(--glow);
+    }
+
+    /* The price box is narrower than the item name box */
+    input.cost-input { flex: 0 0 110px; }
+
+    button {
+      padding: 10px 14px;
+      font-size: 15px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      cursor: pointer;
+      background: transparent;
+      color: var(--text);
+      white-space: nowrap;   /* keep button labels on one line */
+      transition: background 0.2s, box-shadow 0.2s, color 0.2s, border-color 0.2s;
+    }
+
+    /* Glowing cyan buttons (Add, Save) */
+    .primary-btn {
+      background: var(--accent);
+      color: #031018;
+      font-weight: 600;
+      box-shadow: var(--glow);
+    }
+    .primary-btn:hover { background: #ffffff; }
+
+    /* See-through buttons with a thin border (Rename, Delete, Cancel ...) */
+    .outline-btn, .cancel-btn {
+      border-color: var(--line);
+      background: var(--glass);
+    }
+    .outline-btn { font-size: 13px; padding: 6px 10px; }
+    .outline-btn:hover, .cancel-btn:hover { border-color: var(--accent); box-shadow: var(--glow); }
+
+    /* Small icon buttons: ✎ ↑ ↓ ✕ */
+    .icon-btn { font-size: 16px; padding: 4px 8px; color: var(--muted); }
+    .icon-btn:hover { color: var(--accent); text-shadow: var(--glow); }
+    .icon-btn:disabled { color: rgba(255, 255, 255, 0.15); cursor: default; text-shadow: none; }
+
+    /* --- Tabs --- */
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+
+    .tab {
+      border-color: var(--line);
+      background: var(--glass);
+      padding: 6px 14px;
+      font-size: 14px;
+      border-radius: 999px; /* fully rounded "pill" shape */
+    }
+    .tab:hover { border-color: var(--accent); }
+
+    /* The open tab glows */
+    .tab.active {
+      border-color: var(--accent);
+      background: rgba(94, 240, 255, 0.15);
+      color: #ffffff;
+      box-shadow: var(--glow), inset 0 0 10px rgba(94, 240, 255, 0.25);
+    }
+
+    /* Sub-project tabs are square-cornered, so the two levels look different */
+    .sub-tab { border-radius: 6px; }
+
+    /* A row with a title on the left and buttons on the right.
+       The line above it fades out at both ends. */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding-top: 16px;
+      margin: 16px 0 12px;
+      border-top: 1px solid transparent;
+      border-image: linear-gradient(90deg, transparent, var(--accent), transparent) 1;
+    }
+
+    /* The sub-project panel: another, slightly stronger layer of glass */
+    .sub-area {
+      background: var(--glass);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 0 16px 8px;
+    }
+    .sub-area .header { border-top: none; margin-top: 0; }
+
+    /* --- Lists --- */
+    ul { list-style: none; padding: 0; margin: 0; }
+
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 4px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 6px;
+      transition: background 0.2s;
+    }
+    .row:hover { background: rgba(255, 255, 255, 0.04); }
+
+    .row .text { flex: 1; }
+
+    /* Numbers in a "computer" font */
+    .num, .price, .item-count, .total {
+      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .num { font-weight: bold; min-width: 24px; color: var(--accent); }
+
+    /* Checkboxes in the glowing cyan */
+    input[type="checkbox"] { accent-color: var(--accent); width: 18px; height: 18px; flex-shrink: 0; cursor: pointer; }
+
+    /* Anything finished: faded and crossed out */
+    .done .text, .done .price { text-decoration: line-through; color: rgba(238, 246, 255, 0.35); }
+
+    /* The drop-downs under a step (items) or purchase (details), with a glowing line on the left */
+    .items {
+      margin: 0 0 8px 32px;
+      padding: 4px 12px;
+      border-left: 2px solid var(--accent);
+      box-shadow: -6px 0 12px -8px var(--accent);
+    }
+    .items .row { border-bottom: 1px dashed rgba(255, 255, 255, 0.1); padding: 4px; }
+    .items form { margin: 8px 0; }
+    .items input[type="text"] { padding: 6px 8px; font-size: 14px; }
+    .items .primary-btn, .items .cancel-btn { padding: 6px 10px; font-size: 14px; }
+
+    /* Dashed buttons that open a typing box: + Project, + Step, ... */
+    .add-tab { border-style: dashed; border-color: rgba(94, 240, 255, 0.5); color: var(--accent); }
+    .add-btn {
+      width: 100%;
+      border: 1px dashed rgba(94, 240, 255, 0.45);
+      color: var(--accent);
+      font-size: 13px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      padding: 9px;
+      margin: 10px 0 16px;
+    }
+    .items .add-btn { margin: 8px 0; padding: 6px; }
+    .add-btn:hover, .add-tab:hover { background: rgba(94, 240, 255, 0.1); box-shadow: var(--glow); }
+
+    .empty { color: var(--muted); text-align: center; margin: 12px 0; }
+    .total { text-align: right; font-weight: bold; margin: 4px 0 12px; color: var(--accent); text-shadow: var(--glow); }
+    .hidden { display: none; }
+
+    /* The square box beside a step or purchase that opens its drop-down */
+    .toggle-box {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      flex-shrink: 0;
+      border-color: var(--line);
+      background: var(--glass);
+      border-radius: 6px;
+      font-size: 11px;
+      color: var(--accent);
+    }
+    .toggle-box:hover { border-color: var(--accent); }
+    .toggle-box.open { background: var(--accent); color: #031018; box-shadow: var(--glow); }
+
+    /* The small "1/3 items" note after a step's text */
+    .item-count { font-size: 12px; color: var(--muted); }
+
+    /* Purchase details drop-down: a label on the left, a box on the right */
+    .detail-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+    .detail-label {
+      width: 70px;
+      font-size: 11px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .details input[type="text"] { padding: 6px 8px; font-size: 14px; }
+
+    /* The "Supplier · Brand · #123" line under a purchase's name */
+    .details-summary { display: block; font-size: 12px; color: var(--muted); }
+
+    /* A group of things that stay together on the right of a row */
+    .row-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* margin-left: auto pushes this button, and everything after it, to the right edge */
+    .push-right { margin-left: auto; }
+
+    /* New-project box: the name on its own line, then year / brand / model, then buttons */
+    .project-form { flex-wrap: wrap; }
+    .project-form #project-input { flex-basis: 100%; }
+    .new-fields { flex-basis: 100%; }
+
+    /* The Year / Brand / Model line under a project's name */
+    .project-info { border-bottom: none; padding: 0 0 4px; margin-bottom: 4px; }
+    .project-info .text { font-family: ui-monospace, "SF Mono", Consolas, monospace; letter-spacing: 1px; }
+    .muted { color: var(--muted); font-style: italic; }
+    #project-details .details { margin-bottom: 14px; }
+
+    /* --- Project picture --- */
+    .picture-area { margin: 4px 0 16px; }
+
+    /* The box around the picture shrinks to fit it, so pin positions line up with the photo */
+    .picture-wrap {
+      position: relative;        /* pins are placed relative to this box */
+      width: fit-content;
+      max-width: 100%;
+      margin: 0 auto;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 0 24px rgba(94, 240, 255, 0.15);
+    }
+    .picture-wrap img { display: block; max-width: 100%; max-height: 420px; }
+    .picture-wrap.pinning { border-color: var(--accent); box-shadow: var(--glow); }
+    .picture-wrap.pinning img { cursor: crosshair; }
+
+    /* A pin: a glowing dot with the sub-project's name beside it */
+    .pin {
+      position: absolute;
+      transform: translate(-9px, -9px);   /* puts the centre of the dot on the spot */
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0;
+      border: none;
+      background: none;
+    }
+    .pin.left { flex-direction: row-reverse; transform: translate(calc(-100% + 9px), -9px); }
+    /* Dots are drawn above every label (z-index 2 vs 1), so a label can
+       never cover another pin's dot and stop you clicking it. */
+    .pin .dot {
+      position: relative;
+      z-index: 2;
+      flex-shrink: 0;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: var(--accent);
+      border: 2px solid #031018;
+      animation: pulse 2s ease-out infinite;
+    }
+    .pin .pin-label {
+      position: relative;
+      z-index: 1;
+      white-space: nowrap;
+      background: rgba(5, 10, 20, 0.8);
+      border: 1px solid var(--accent);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 12px;
+    }
+    .pin:hover .pin-label, .pin.active .pin-label { background: var(--accent); color: #031018; }
+    .pin.active .dot { background: #ffffff; }
+
+    /* The dot sends out a glowing ring, over and over */
+    @keyframes pulse {
+      from { box-shadow: 0 0 0 0 rgba(94, 240, 255, 0.7); }
+      to   { box-shadow: 0 0 0 12px rgba(94, 240, 255, 0); }
+    }
+
+    .picture-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+    .find-link { color: var(--accent); text-decoration: none; border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+    .pin-hint { color: var(--accent); font-size: 13px; text-shadow: var(--glow); }
+
+    /* --- Project types --- */
+    .cat-row { flex-basis: 100%; }
+    .cat-picker { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cat-btn {
+      border: 1px solid var(--line);
+      background: var(--glass);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 13px;
+    }
+    .cat-btn:hover { border-color: var(--accent); }
+    .cat-btn.active {
+      border-color: var(--accent);
+      background: rgba(94, 240, 255, 0.15);
+      color: #ffffff;
+      box-shadow: var(--glow);
+    }
+    /* The small "VEHICLE" tag next to a project's details */
+    .cat-tag {
+      font-size: 10px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(94, 240, 255, 0.5);
+      border-radius: 4px;
+      padding: 2px 6px;
+      flex-shrink: 0;
+    }
+
+    /* --- My Projects --- */
+    .home-tab { font-weight: 600; letter-spacing: 1px; }
+    .overview-title { margin: 18px 0 12px; }
+
+    /* Cards in a grid: as many columns as fit, each at least 200px wide */
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px;
+    }
+    .project-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      text-align: left;
+      white-space: normal;
+      padding: 10px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--glass);
+    }
+    .project-card:hover { border-color: var(--accent); box-shadow: var(--glow); }
+    .card-thumb {
+      height: 110px;
+      border-radius: 10px;
+      overflow: hidden;
+      background: rgba(0, 0, 0, 0.3);
+    }
+    .card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }   /* fill the box, cropping if needed */
+    .card-thumb.no-picture {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 42px;
+      font-weight: 700;
+      color: rgba(94, 240, 255, 0.35);
+    }
+    .card-name { font-size: 16px; font-weight: 600; }
+    .card-info { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .card-summary { font-size: 12px; color: var(--muted); }
+    .card-stats { font-size: 12px; color: var(--muted); font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+
+    /* A thin progress bar that fills up as steps get done */
+    .progress { display: block; height: 5px; border-radius: 3px; background: rgba(255, 255, 255, 0.1); overflow: hidden; }
+    .progress-fill { display: block; height: 100%; background: var(--accent); box-shadow: var(--glow); }
+
+    /* --- Editing --- */
+    .title-area { flex: 1; min-width: 0; }
+    .header-btns { display: flex; gap: 8px; }
+
+    /* The little form that replaces a name while you edit it */
+    .edit-form { flex: 1; display: flex; gap: 6px; margin: 0; }
+    .edit-form input[type="text"], .edit-form input[type="number"] { padding: 6px 8px; font-size: 15px; }
+    .edit-form .cost-input { flex: 0 0 90px; }
+    .edit-form button { padding: 6px 10px; font-size: 14px; }
+
+    /* ---------- Saving status, Backup and the Yes/No box ---------- */
+    .sync-status { margin: -10px 0 16px; font-size: 13px; color: var(--muted); }
+    .sync-status.ok::before { content: "● "; color: var(--accent); }
+    .sync-status.warn::before { content: "● "; color: #ffb347; }
+    .backup { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 14px; }
+    .backup summary { cursor: pointer; color: var(--muted); }
+    .backup p { color: var(--muted); margin: 8px 0; }
+    .backup textarea {
+      width: 100%; box-sizing: border-box; min-height: 90px; font: 13px monospace;
+      background: var(--glass); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px;
+    }
+    .backup .row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+    .backup-msg { color: var(--accent); }
+    .install-btn { margin: -6px 0 16px; }
+    /* The dark see-through layer behind the Yes/No box */
+    .dialog-back.hidden { display: none; }   /* needed because the rule below sets display */
+    .dialog-back {
+      position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+      background: rgba(0, 0, 0, 0.6); padding: 16px;
+    }
+    .dialog {
+      max-width: 380px; width: 100%; padding: 20px; border-radius: 14px;
+      background: rgba(12, 22, 34, 0.95); border: 1px solid var(--line); box-shadow: var(--glow);
+    }
+    .dialog p { margin: 0 0 16px; }
+    .dialog .row-btns { display: flex; justify-content: flex-end; gap: 8px; }
+
+    /* If your computer is set to "reduce motion", the blobs stay still */
+    @media (prefers-reduced-motion: reduce) {
+      body::before, body::after, .pin .dot { animation: none; }
+    }
+
+    /* On small screens (phones): less padding, and let a step's buttons
+       drop onto their own line instead of squashing the text. */
+    @media (max-width: 500px) {
+      body { padding: max(16px, env(safe-area-inset-top)) 8px max(16px, env(safe-area-inset-bottom)); }
+      .app { padding: 18px 14px; }
+      h1 { font-size: 20px; letter-spacing: 4px; }
+      .sub-area { padding: 0 10px 8px; }
+      #step-list > li > .row { flex-wrap: wrap; }
+      /* The step text fills the first line; the buttons go on a second line, on the right */
+      #step-list > li > .row .text { flex: 1 1 calc(100% - 100px); }
+      #step-list .item-count { padding-left: 36px; }
+      .icon-btn { padding: 4px 6px; }   /* slightly tighter buttons so a row fits on two lines */
+      .pin .pin-label { font-size: 11px; padding: 1px 6px; }
+      /* Purchases: name on the first line, price and buttons on the right underneath */
+      #purchase-list > li > .row { flex-wrap: wrap; }
+      #purchase-list > li > .row .text { flex: 1 1 calc(100% - 50px); }
+      .items { margin-left: 12px; }
+      /* The purchase box has 4 parts, so put the item name on its own line */
+      #purchase-form { flex-wrap: wrap; }
+      #purchase-input { flex-basis: 100%; }
+      /* Same idea for edit boxes: the name gets its own line */
+      .header { flex-wrap: wrap; }
+      .edit-form { flex-wrap: wrap; }
+      .edit-form input:first-child { flex-basis: 100%; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ===================== PART 2: HTML (what is on the page) ===================== -->
+  <div class="app">
+    <h1>Project Planner</h1>
+    <!-- Says where your projects are being saved (JavaScript fills this in) -->
+    <p id="sync-status" class="sync-status"></p>
+    <!-- Shown only by browsers that can install with one tap (Chrome on Android, desktop Chrome/Edge) -->
+    <button id="install-btn" class="outline-btn install-btn hidden" type="button">Install app</button>
+
+    <!-- LEVEL 1: main projects -->
+    <div id="project-tabs" class="tabs"></div>
+    <!-- JavaScript moves this button to the end of the tab row -->
+    <button id="add-project-btn" class="tab add-tab" type="button">+ Project</button>
+    <!-- class="hidden" = not shown until the button above is clicked -->
+    <form id="project-form" class="hidden project-form">
+      <!-- The 4 project types (JavaScript fills this in). Picking one is optional. -->
+      <div id="new-project-cats" class="cat-row"></div>
+      <input id="project-input" type="text" placeholder="Project name" autocomplete="off">
+      <!-- The questions for the picked type (JavaScript fills this in). All optional. -->
+      <div id="new-project-fields" class="new-fields"></div>
+      <button class="primary-btn" type="submit">Add</button>
+      <button class="cancel-btn" type="button">Cancel</button>
+    </form>
+
+    <!-- "My Projects": a card for every project (JavaScript fills this in) -->
+    <div id="overview" class="hidden"></div>
+
+    <!-- Everything below belongs to one open project. Hidden while "My Projects" is showing. -->
+    <div id="project-view">
+    <div class="header">
+      <!-- JavaScript puts either the project name or its edit box in here -->
+      <div id="project-title-area" class="title-area"></div>
+      <div class="header-btns">
+        <button id="rename-project" class="outline-btn">Rename</button>
+        <button id="delete-project" class="outline-btn">Delete project</button>
+      </div>
+    </div>
+
+    <!-- The open project's Year / Brand / Model (JavaScript fills this in) -->
+    <div id="project-details"></div>
+
+    <!-- The project's picture, with sub-projects pinned to it -->
+    <div id="project-picture" class="picture-area"></div>
+    <!-- A hidden "choose a file" box. The Add picture button clicks it for you. -->
+    <input id="picture-input" type="file" accept="image/*" class="hidden">
+
+    <!-- LEVEL 2: sub-projects of the open project -->
+    <div id="sub-tabs" class="tabs"></div>
+    <button id="add-sub-btn" class="tab sub-tab add-tab" type="button">+ Sub-project</button>
+    <form id="sub-form" class="hidden">
+      <input id="sub-input" type="text" placeholder="Sub-project name" autocomplete="off">
+      <button class="primary-btn" type="submit">Add</button>
+      <button class="cancel-btn" type="button">Cancel</button>
+    </form>
+
+    <p id="no-subs" class="empty">No sub-projects yet. Click + Sub-project to add one, like Framing, HVAC or Electrical.</p>
+
+    <!-- LEVEL 3: what's inside the open sub-project -->
+    <div id="sub-area" class="sub-area">
+      <div class="header">
+        <div id="sub-title-area" class="title-area"></div>
+        <div class="header-btns">
+          <button id="rename-sub" class="outline-btn">Rename</button>
+          <button id="delete-sub" class="outline-btn">Delete sub-project</button>
+        </div>
+      </div>
+
+      <h4>Order of operations</h4>
+      <ul id="step-list"></ul>
+      <button id="add-step-btn" class="add-btn" type="button">+ Step</button>
+      <form id="step-form" class="hidden">
+        <input id="step-input" type="text" placeholder="Next step" autocomplete="off">
+        <button class="primary-btn" type="submit">Add</button>
+        <button class="cancel-btn" type="button">Done</button>
+      </form>
+
+      <h4>Purchases</h4>
+      <ul id="purchase-list"></ul>
+      <p id="purchase-total" class="total"></p>
+      <button id="add-purchase-btn" class="add-btn" type="button">+ Purchase</button>
+      <form id="purchase-form" class="hidden">
+        <input id="purchase-input" type="text" placeholder="Item to buy" autocomplete="off">
+        <input id="cost-input" class="cost-input" type="number" placeholder="$ (optional)" min="0" step="0.01">
+        <button class="primary-btn" type="submit">Add</button>
+        <button class="cancel-btn" type="button">Done</button>
+      </form>
+    </div>
+    </div><!-- end of project-view -->
+
+    <!-- Backup: copy all your projects as text, or paste text back in -->
+    <details class="backup">
+      <summary>Backup &amp; move projects</summary>
+      <p>Your projects are saved on this device. Save a backup file now and then to keep them safe, or to move them to another phone or computer: Save backup file there, then Open backup file here. Copy and paste works too.</p>
+      <div class="row-btns">
+        <button id="save-backup-file" class="outline-btn" type="button">Save backup file</button>
+        <button id="open-backup-file" class="outline-btn" type="button">Open backup file</button>
+        <input id="backup-file-input" type="file" accept=".json,application/json,text/plain" class="hidden">
+        <button id="copy-backup" class="outline-btn" type="button">Copy backup</button>
+        <button id="restore-backup" class="outline-btn" type="button">Restore from pasted backup</button>
+        <span id="backup-msg" class="backup-msg"></span>
+      </div>
+      <textarea id="backup-text" placeholder="Paste a backup here" spellcheck="false"></textarea>
+    </details>
+  </div>
+
+  <!-- The Yes/No box (hidden until needed) -->
+  <div id="dialog-back" class="dialog-back hidden">
+    <div class="dialog" role="dialog" aria-modal="true">
+      <p id="dialog-text"></p>
+      <div class="row-btns">
+        <button id="dialog-no" class="cancel-btn" type="button">Cancel</button>
+        <button id="dialog-yes" class="primary-btn" type="button">Yes</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================== PART 3: JavaScript (how it behaves) ===================== -->
+  <script>
+    // ---------- 3a. Get the page elements we need ----------
+    const projectTabs = document.getElementById("project-tabs");
+    const projectForm = document.getElementById("project-form");
+    const projectInput = document.getElementById("project-input");
+    const overview = document.getElementById("overview");
+    const projectView = document.getElementById("project-view");
+    const projectTitleArea = document.getElementById("project-title-area");
+    const projectDetails = document.getElementById("project-details");
+    const projectPicture = document.getElementById("project-picture");
+    const pictureInput = document.getElementById("picture-input");
+    const newProjectCats = document.getElementById("new-project-cats");
+    const newProjectFields = document.getElementById("new-project-fields");
+    const subTabs = document.getElementById("sub-tabs");
+    const subForm = document.getElementById("sub-form");
+    const subInput = document.getElementById("sub-input");
+    const noSubs = document.getElementById("no-subs");
+    const subArea = document.getElementById("sub-area");
+    const subTitleArea = document.getElementById("sub-title-area");
+    const stepList = document.getElementById("step-list");
+    const stepForm = document.getElementById("step-form");
+    const stepInput = document.getElementById("step-input");
+    const purchaseList = document.getElementById("purchase-list");
+    const purchaseForm = document.getElementById("purchase-form");
+    const purchaseInput = document.getElementById("purchase-input");
+    const costInput = document.getElementById("cost-input");
+    const purchaseTotal = document.getElementById("purchase-total");
+    const addProjectBtn = document.getElementById("add-project-btn");
+    const addSubBtn = document.getElementById("add-sub-btn");
+    const addStepBtn = document.getElementById("add-step-btn");
+    const addPurchaseBtn = document.getElementById("add-purchase-btn");
+
+    // Which step's "+ Item" box is open (only one at a time). null = none.
+    let addingItemFor = null;
+
+    // The one thing being edited right now (a project, sub-project, step, item
+    // or purchase). null = nothing is being edited.
+    let editing = null;
+
+    // ---------- 3b. The data ----------
+    // Everything lives in one list of projects, nested like this:
+    //
+    // project:      { id, name, currentSubId, subs: [ ... ] }
+    //   sub-project:  { id, name, steps: [ ... ], purchases: [ ... ] }
+    //     step:         { id, text, done, open, items: [ { text, done } ] }
+    //     purchase:     { text, cost, done }
+
+    // Make a unique id: the time plus a few random letters, e.g. "lq3x9k2a7f".
+    function newId() {
+      return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    }
+
+    let projects = JSON.parse(localStorage.getItem("projects")) || [];
+
+    // Tasks saved by the very first version of this app (one plain list).
+    // Set to true below if older data gets converted, so we know to save it once.
+    let convertedOldData = false;
+
+    const veryOldTasks = JSON.parse(localStorage.getItem("tasks"));
+    if (projects.length === 0 && veryOldTasks) {
+      projects.push({ id: newId(), name: "My Tasks", tasks: veryOldTasks });
+      convertedOldData = true;
+      localStorage.removeItem("tasks");   // moved into a project, so the old copy can go
+    }
+
+    // Projects saved by the previous version had a plain "tasks" list and no
+    // sub-projects. Turn those tasks into steps of a sub-project called "General".
+    projects.forEach(function (project) {
+      project.id = String(project.id);
+      if (!project.subs) {
+        convertedOldData = true;
+        project.subs = [];
+        if (project.tasks && project.tasks.length > 0) {
+          project.subs.push({
+            id: newId(),
+            name: "General",
+            steps: project.tasks.map(function (t) {
+              return { id: newId(), text: t.text, done: t.done, open: false, items: [] };
+            }),
+            purchases: []
+          });
+        }
+        delete project.tasks;
+      }
+    });
+
+    // Earlier versions made an empty "My Project" automatically. "My Projects" now
+    // lists everything instead, so remove that placeholder, but only if it's still empty.
+    const beforeCount = projects.length;
+    projects = projects.filter(function (p) {
+      const untouched = p.name === "My Project" && p.subs.length === 0 && !p.image &&
+        !p.category && !p.year && !p.brand && !p.model;
+      return !untouched;
+    });
+    if (projects.length !== beforeCount) convertedOldData = true;   // save the tidy-up once
+
+    // Which project is open (remembered between visits).
+    let currentProjectId = localStorage.getItem("currentProject");
+
+    // Start with every project's sub-projects closed: steps only show once you pick one.
+    projects.forEach(function (p) { p.currentSubId = null; });
+
+    // ---------- 3c. Small helpers ----------
+    function currentProject() {
+      // null means "My Projects" (the list of all projects) is showing
+      return projects.find(function (p) { return p.id === currentProjectId; }) || null;
+    }
+
+    // Each project remembers which of its sub-projects was open last.
+    function currentSub() {
+      const project = currentProject();
+      // null means "no sub-project is open" (none picked yet, or there aren't any)
+      return project.subs.find(function (s) { return s.id === project.currentSubId; }) || null;
+    }
+
+    // Returns true if it worked, false if the browser's storage is full.
+    function save() {
+      pushToCloud();   // also save to your account, if this page is connected to one (see part 3k)
+      try {
+        localStorage.setItem("projects", JSON.stringify(projects));
+        localStorage.setItem("currentProject", currentProjectId || "");
+        return true;
+      } catch (error) {
+        // try/catch: if anything inside "try" fails, the "catch" part runs instead of the app crashing.
+        if (cloud) return true;   // it's safe in your account; this device's copy is just a spare
+        showMessage("Not enough storage space to save that. Try removing a picture from another project.");
+        return false;
+      }
+    }
+
+    // ---------- The Yes/No box ----------
+    // Online pages block the browser's own pop-ups (confirm and alert), so the page has its own.
+    const dialogBack = document.getElementById("dialog-back");
+    let dialogYes = null;   // what to do if Yes is clicked
+    function askConfirm(message, onYes, yesLabel) {
+      document.getElementById("dialog-text").textContent = message;
+      document.getElementById("dialog-yes").textContent = yesLabel || "Yes";
+      document.getElementById("dialog-no").classList.remove("hidden");
+      dialogYes = onYes;
+      dialogBack.classList.remove("hidden");
+      document.getElementById("dialog-yes").focus();
+    }
+    function showMessage(message) {   // just a message with an OK button
+      askConfirm(message, null, "OK");
+      document.getElementById("dialog-no").classList.add("hidden");
+    }
+    function closeDialog() { dialogBack.classList.add("hidden"); dialogYes = null; }
+    document.getElementById("dialog-yes").addEventListener("click", function () {
+      const action = dialogYes;
+      closeDialog();
+      if (action) action();
+    });
+    document.getElementById("dialog-no").addEventListener("click", closeDialog);
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && !dialogBack.classList.contains("hidden")) closeDialog();
+    });
+
+    // Every change ends with this: save the data, then redraw the page.
+    // Any other change also cancels an edit that was in progress.
+    function update() {
+      editing = null;
+      pinningSub = null;
+      save();
+      render();
+    }
+
+    // Shortcuts for making page elements, so the drawing code below stays short.
+    function makeEl(tag, className, text) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;  // textContent = shown as plain text, never run as code
+      return el;
+    }
+
+    function makeButton(text, className, onClick, title) {
+      const btn = makeEl("button", className, text);
+      btn.type = "button";
+      if (title) btn.title = title;
+      btn.addEventListener("click", onClick);
+      return btn;
+    }
+
+    function makeCheckbox(checked, onChange) {
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = checked;
+      box.addEventListener("change", function () { onChange(box.checked); });
+      return box;
+    }
+
+    // Swap an item with its neighbour above (direction -1) or below (direction +1).
+    function moveItem(list, index, direction) {
+      const other = index + direction;
+      if (other < 0 || other >= list.length) return;
+      [list[index], list[other]] = [list[other], list[index]];
+    }
+
+    function money(amount) {
+      return "$" + amount.toFixed(2);   // 12.5 -> "$12.50"
+    }
+
+    // Count how many things in a list are done: e.g. "2/5"
+    function progress(list) {
+      const done = list.filter(function (x) { return x.done; }).length;
+      return done + "/" + list.length;
+    }
+
+    // ---------- Example suggestions for the typing boxes ----------
+    // The grey hint text in each box (its "placeholder") changes to fit what you're
+    // working on. These lists are where the examples come from. Add your own!
+
+    // Kinds of project, spotted by a word in the project's name, and the
+    // sub-projects that kind of project usually has (roughly in order).
+    const PROJECT_TYPES = [
+      { words: ["kitchen"], subs: ["Demolition", "Plumbing", "Electrical", "Cabinets", "Countertops", "Backsplash", "Flooring", "Painting"] },
+      { words: ["bath"], subs: ["Demolition", "Plumbing", "Electrical", "Tile", "Vanity", "Painting"] },
+      { words: ["basement"], subs: ["Framing", "Electrical", "Plumbing", "Insulation", "Drywall", "Flooring"] },
+      { words: ["deck", "patio", "porch"], subs: ["Foundation", "Framing", "Decking", "Railings"] },
+      { words: ["garden", "yard", "landscap"], subs: ["Landscaping", "Irrigation", "Planting", "Hardscaping"] },
+      { words: ["garage", "shed"], subs: ["Foundation", "Framing", "Roofing", "Siding", "Electrical"] },
+      { words: ["house", "home", "cabin", "build", "addition"],
+        subs: ["Foundation", "Framing", "Roofing", "Windows", "Plumbing", "Electrical", "HVAC", "Insulation", "Drywall", "Flooring", "Painting"] }
+    ];
+
+    // Trades, spotted by a word in the sub-project's name, with typical steps
+    // (in order), items needed, and things to buy.
+    const TRADES = [
+      { words: ["fram"],
+        steps: ["Lay sill plates", "Frame floor joists", "Frame walls", "Raise walls", "Install roof trusses", "Sheath walls and roof"],
+        item: "2x6 studs, nail gun",
+        buys: ["Lumber package", "Framing nails", "Hurricane ties", "OSB sheathing"] },
+      { words: ["foundation", "footing", "concrete"],
+        steps: ["Excavate site", "Pour footings", "Build foundation walls", "Waterproof walls", "Backfill"],
+        item: "Rebar, concrete forms",
+        buys: ["Ready-mix concrete", "Rebar", "Form boards", "Waterproofing membrane"] },
+      { words: ["roof"],
+        steps: ["Install drip edge", "Lay underlayment", "Install flashing", "Lay shingles", "Install ridge cap"],
+        item: "Roofing nails, chalk line",
+        buys: ["Shingles", "Underlayment", "Drip edge", "Roofing nails"] },
+      { words: ["plumb"],
+        steps: ["Rough-in drain lines", "Run water supply lines", "Install water heater", "Pressure test lines", "Install fixtures"],
+        item: "PEX crimper, pipe cutter",
+        buys: ["PEX pipe", "PVC drain pipe", "Water heater", "Fittings"] },
+      { words: ["electric", "wiring"],
+        steps: ["Install breaker panel", "Mount outlet and switch boxes", "Run wiring", "Rough-in inspection", "Install outlets and switches", "Install light fixtures"],
+        item: "14/2 wire, wire strippers",
+        buys: ["Breaker panel", "Romex wire", "Outlet boxes", "Breakers"] },
+      { words: ["hvac", "heating", "cooling", "furnace", "duct", "air con"],
+        steps: ["Set furnace and AC unit", "Run supply ducts", "Run return ducts", "Install vents and registers", "Install thermostat", "Test system"],
+        item: "Foil tape, tin snips",
+        buys: ["Furnace", "AC condenser", "Ductwork", "Thermostat"] },
+      { words: ["insulat"],
+        steps: ["Seal air gaps", "Insulate exterior walls", "Insulate attic", "Install vapor barrier"],
+        item: "Utility knife, staple gun",
+        buys: ["Batt insulation", "Spray foam", "Vapor barrier"] },
+      { words: ["drywall", "sheetrock"],
+        steps: ["Hang ceiling sheets", "Hang wall sheets", "Tape seams", "Apply mud coats", "Sand smooth"],
+        item: "Drywall screws, T-square",
+        buys: ["Drywall sheets", "Joint compound", "Drywall tape", "Corner bead"] },
+      { words: ["paint"],
+        steps: ["Prime walls", "Cut in edges", "Roll first coat", "Roll second coat"],
+        item: "Rollers, painter's tape",
+        buys: ["Primer", "Paint", "Rollers and brushes", "Painter's tape"] },
+      { words: ["floor"],
+        steps: ["Prep subfloor", "Lay underlayment", "Install flooring", "Install baseboards"],
+        item: "Spacers, tapping block",
+        buys: ["Flooring", "Underlayment", "Baseboards", "Transition strips"] },
+      { words: ["tile", "backsplash"],
+        steps: ["Install backer board", "Lay out tile pattern", "Set tile", "Grout", "Seal grout"],
+        item: "Tile spacers, notched trowel",
+        buys: ["Tile", "Thinset", "Grout", "Backer board"] },
+      { words: ["cabinet"],
+        steps: ["Mark stud locations", "Hang upper cabinets", "Set base cabinets", "Install doors and hardware"],
+        item: "Level, shims",
+        buys: ["Cabinets", "Cabinet hardware", "Shims"] },
+      { words: ["demo"],
+        steps: ["Shut off water and power", "Remove fixtures", "Tear out old walls and floors", "Haul away debris"],
+        item: "Pry bar, safety glasses",
+        buys: ["Dumpster rental", "Contractor bags"] },
+      { words: ["deck"],
+        steps: ["Set post footings", "Install ledger board", "Frame joists", "Lay deck boards", "Install railings"],
+        item: "Deck screws, impact driver",
+        buys: ["Pressure-treated lumber", "Deck boards", "Joist hangers", "Deck screws"] },
+      { words: ["window", "door"],
+        steps: ["Prep rough openings", "Apply flashing tape", "Set windows", "Install exterior doors", "Seal and trim"],
+        item: "Shims, flashing tape",
+        buys: ["Windows", "Exterior doors", "Flashing tape"] },
+      { words: ["siding"],
+        steps: ["Install house wrap", "Install trim", "Hang siding", "Caulk joints"],
+        item: "Siding nails, snips",
+        buys: ["Siding", "House wrap", "Trim boards"] },
+      { words: ["landscap", "garden", "plant"],
+        steps: ["Clear the area", "Grade the soil", "Lay irrigation", "Plant", "Spread mulch"],
+        item: "Shovel, rake",
+        buys: ["Topsoil", "Plants", "Mulch", "Edging"] }
+    ];
+
+    // Find the first entry whose words appear in a name.
+    // e.g. findMatch(TRADES, "Rough Framing") finds the framing entry, because "rough framing" contains "fram".
+    function findMatch(list, name) {
+      const lower = name.toLowerCase();
+      return list.find(function (entry) {
+        return entry.words.some(function (word) { return lower.includes(word); });
+      }) || null;
+    }
+
+    // From a list of ideas, pick the first one you haven't already added.
+    function firstUnused(ideas, alreadyAdded) {
+      const added = alreadyAdded.map(function (text) { return text.toLowerCase(); });
+      return ideas.find(function (idea) { return !added.includes(idea.toLowerCase()); }) || null;
+    }
+
+    // ---------- Project types ----------
+    // The 4 kinds of project you can pick. Each has its own example project names,
+    // usual sub-projects (roughly in order), and "trades": the typical steps, items
+    // needed and purchases for a sub-project, found by a word in the sub-project's name.
+    const CATEGORIES = {
+      metal: {
+        label: "Metal",
+        ask: "Pick the kind of metal work",
+        projectIdeas: ["Welding table", "Trailer frame", "Steel gate", "Shaft bushing"],
+        // Metal asks one question: the kind of work. Each kind has its own usual sub-projects.
+        kindLabel: "Work",
+        kinds: {
+          "Machining":      ["Drawings & specs", "Material prep", "Turning (lathe)", "Milling", "Drilling & tapping", "Deburring", "Inspection"],
+          "Fabrication":    ["Design & cut list", "Cutting", "Fit-up", "Welding", "Grinding", "Paint"],
+          "Welding Repair": ["Assess damage", "Clean & prep", "Grind out cracks", "Weld repair", "Grind & finish", "Test & paint"]
+        },
+        subs: ["Design & cut list", "Cutting", "Fit-up", "Welding", "Grinding", "Paint"],
+        // The order matters: the first entry whose word is in the sub-project's name wins.
+        trades: [
+          { words: ["drawing", "specs"],
+            steps: ["Review the drawing", "Note the tolerances", "Pick material and tooling"],
+            item: "Calipers, micrometer",
+            buys: ["Bar stock", "End mills"] },
+          { words: ["design", "cut list", "plan"],
+            steps: ["Sketch the design", "Take measurements", "Write the cut list", "Order material"],
+            item: "Tape measure, framing square",
+            buys: ["Square tube", "Flat bar", "Angle iron", "Steel plate"] },
+          { words: ["material", "stock"],
+            steps: ["Cut stock to length", "Face the ends", "Mark centers"],
+            item: "Bandsaw, center punch",
+            buys: ["Bar stock"] },
+          { words: ["crack"],
+            steps: ["Drill the ends of the crack", "Grind a V-groove along the crack", "Preheat if needed"],
+            item: "Angle grinder, drill",
+            buys: ["Grinding discs", "Drill bits"] },
+          { words: ["assess", "damage"],
+            steps: ["Clean the area", "Find the full length of the crack", "Identify the metal type", "Plan the repair"],
+            item: "Wire brush, dye penetrant",
+            buys: ["Dye penetrant kit"] },
+          { words: ["clean", "prep"],
+            steps: ["Remove paint and rust", "Degrease", "Grind to bare metal"],
+            item: "Wire wheel, degreaser",
+            buys: ["Wire wheels", "Degreaser"] },
+          { words: ["test"],
+            steps: ["Check the weld for cracks", "Load test the part", "Prime and paint"],
+            item: "Dye penetrant, wire brush",
+            buys: ["Metal primer", "Enamel paint"] },
+          { words: ["turn", "lathe"],
+            steps: ["Face the part", "Turn to diameter", "Cut threads", "Part off"],
+            item: "Lathe, carbide inserts",
+            buys: ["Carbide inserts", "Cutting oil"] },
+          { words: ["mill"],
+            steps: ["Indicate the vise", "Set the work offset", "Rough cut", "Finish pass"],
+            item: "Milling machine, edge finder, end mills",
+            buys: ["End mills", "Parallels"] },
+          { words: ["drill", "tap"],
+            steps: ["Spot drill", "Drill the tap holes", "Tap the threads", "Chamfer the holes"],
+            item: "Drill bits, taps, tap handle",
+            buys: ["Tap set", "Drill bit set", "Tapping fluid"] },
+          { words: ["deburr"],
+            steps: ["Break sharp edges", "Deburr the holes", "Clean the part"],
+            item: "Deburring tool, files",
+            buys: ["Deburring blades"] },
+          { words: ["inspect"],
+            steps: ["Measure the critical dimensions", "Check thread fit", "Record the measurements"],
+            item: "Calipers, thread gauges",
+            buys: ["Thread gauges"] },
+          { words: ["cut"],
+            steps: ["Mark cut lines", "Cut pieces to length", "Deburr the edges", "Label each piece"],
+            item: "Chop saw, soapstone marker",
+            buys: ["Cut-off wheels", "Bandsaw blades"] },
+          { words: ["fit", "tack"],
+            steps: ["Clean off mill scale", "Lay out the pieces", "Square and clamp", "Tack weld"],
+            item: "Welding magnets, clamps",
+            buys: ["Welding magnets", "C-clamps"] },
+          { words: ["weld"],
+            steps: ["Set welder voltage and wire speed", "Tack all joints", "Check for square", "Run final welds", "Let it cool"],
+            item: "Welder, helmet, gloves",
+            buys: ["Welding wire", "Shielding gas", "Contact tips"] },
+          { words: ["grind", "finish"],
+            steps: ["Grind welds flush", "Smooth with a flap disc", "Wipe down with degreaser"],
+            item: "Angle grinder, flap discs",
+            buys: ["Flap discs", "Grinding wheels"] },
+          { words: ["paint", "powder", "coat"],
+            steps: ["Degrease the metal", "Prime", "Apply top coat", "Let it cure"],
+            item: "Spray gun, respirator",
+            buys: ["Metal primer", "Enamel paint", "Degreaser"] }
+        ]
+      },
+      wood: {
+        label: "Wood Working",
+        ask: "Pick the kind of wood work",
+        projectIdeas: ["Kitchen cabinets", "Garage wall", "Dining table", "Bookshelf"],
+        kindLabel: "Work",
+        kinds: {
+          "Cabinet Making": ["Design & cut list", "Cut panels", "Cabinet boxes", "Face frames", "Doors & drawers", "Finishing", "Install"],
+          "Framing":        ["Layout", "Cut list", "Wall framing", "Headers", "Raise walls", "Sheathing"],
+          "Furniture":      ["Design & cut list", "Milling", "Cutting", "Joinery", "Glue-up", "Sanding", "Finishing"]
+        },
+        subs: ["Design & cut list", "Milling", "Cutting", "Joinery", "Glue-up", "Sanding", "Finishing"],
+        trades: [
+          { words: ["design", "cut list", "plan"],
+            steps: ["Sketch the design", "Write the cut list", "Pick the lumber"],
+            item: "Pencil, tape measure",
+            buys: ["Hardwood boards", "Plywood sheet"] },
+          { words: ["layout"],
+            steps: ["Snap chalk lines", "Mark stud locations", "Mark door and window openings"],
+            item: "Chalk line, framing square",
+            buys: ["Chalk refill"] },
+          { words: ["header"],
+            steps: ["Size the headers", "Cut the header pieces", "Install king and jack studs", "Set the headers"],
+            item: "Circular saw, level",
+            buys: ["2x10 lumber", "LVL beam"] },
+          { words: ["raise"],
+            steps: ["Raise the walls", "Plumb and brace", "Nail the walls together"],
+            item: "Level, braces",
+            buys: ["Bracing lumber"] },
+          { words: ["sheath"],
+            steps: ["Hang the sheathing", "Nail it off", "Cut out the openings"],
+            item: "Circular saw, framing nailer",
+            buys: ["OSB sheathing", "Sheathing nails"] },
+          { words: ["wall"],
+            steps: ["Cut the plates", "Cut the studs", "Nail studs to plates", "Add blocking"],
+            item: "Framing nailer, speed square",
+            buys: ["2x4 studs", "Framing nails"] },
+          { words: ["box", "carcass"],
+            steps: ["Cut box sides", "Cut dados", "Assemble the boxes", "Attach the backs"],
+            item: "Pocket hole jig, clamps",
+            buys: ["3/4 inch plywood", "1/4 inch plywood backs", "Edge banding"] },
+          { words: ["face frame"],
+            steps: ["Cut stiles and rails", "Join with pocket screws", "Attach to the boxes"],
+            item: "Pocket hole jig, clamps",
+            buys: ["Hardwood boards", "Pocket screws"] },
+          { words: ["door", "drawer"],
+            steps: ["Build the doors", "Build drawer boxes", "Install hinges", "Install drawer slides"],
+            item: "Hinge jig, router",
+            buys: ["Hinges", "Drawer slides", "Pulls and knobs"] },
+          { words: ["install"],
+            steps: ["Find the studs", "Set base cabinets level", "Hang the uppers", "Screw cabinets together"],
+            item: "Level, shims, drill",
+            buys: ["Cabinet screws", "Shims"] },
+          { words: ["mill"],
+            steps: ["Let the lumber acclimate", "Joint one face", "Plane to thickness", "Rip to width"],
+            item: "Jointer, planer",
+            buys: ["Planer knives"] },
+          { words: ["cut"],
+            steps: ["Crosscut to length", "Rip to width", "Cut the panels"],
+            item: "Table saw, miter saw",
+            buys: ["Saw blade"] },
+          { words: ["join", "mortise", "dovetail"],
+            steps: ["Mark the joints", "Cut mortises", "Cut tenons", "Dry fit"],
+            item: "Chisels, router",
+            buys: ["Dowels", "Pocket screws"] },
+          { words: ["glue", "assembl"],
+            steps: ["Dry fit everything", "Apply glue", "Clamp up", "Check for square", "Clean up squeeze-out"],
+            item: "Bar clamps, wood glue",
+            buys: ["Wood glue", "Bar clamps"] },
+          { words: ["sand"],
+            steps: ["Sand at 80 grit", "Sand at 120 grit", "Sand at 180 grit", "Remove the dust"],
+            item: "Random orbit sander",
+            buys: ["Sandpaper pack", "Tack cloths"] },
+          { words: ["finish", "stain"],
+            steps: ["Apply stain", "Wipe off the excess", "Apply first top coat", "Light sand", "Apply final coat"],
+            item: "Rags, foam brushes",
+            buys: ["Wood stain", "Polyurethane"] }
+        ]
+      },
+      reno: {
+        label: "Renovations",
+        ask: "Pick a room",
+        projectIdeas: ["Kitchen remodel", "Bathroom reno", "Bedroom makeover", "Living room refresh"],
+        kindLabel: "Room",
+        allowCustom: true,     // adds a "Custom" button, where you type your own room
+        kinds: {
+          "Kitchen":     ["Demolition", "Plumbing", "Electrical", "Cabinets", "Countertops", "Backsplash", "Flooring", "Painting"],
+          "Living Room": ["Demolition", "Electrical", "Drywall", "Flooring", "Trim", "Painting"],
+          "Bedroom":     ["Electrical", "Drywall", "Closet", "Flooring", "Trim", "Painting"],
+          "Bathroom":    ["Demolition", "Plumbing", "Electrical", "Tile", "Vanity", "Painting"]
+        },
+        subs: ["Demolition", "Framing", "Plumbing", "Electrical", "Insulation", "Drywall", "Flooring", "Painting"],
+        trades: []   // uses the TRADES list above (framing, plumbing, drywall...)
+      },
+      vehicle: {
+        label: "Vehicle",
+        ask: "Add year, make, model and the issue",
+        projectIdeas: ["Truck restoration", "Brake job", "Engine swap", "Motorcycle rebuild"],
+        // Vehicles ask 4 questions you type in.
+        fields: [
+          { key: "year",  label: "Year",  placeholder: "e.g. 2012", numeric: true },
+          { key: "brand", label: "Make",  placeholder: "e.g. the manufacturer" },
+          { key: "model", label: "Model", placeholder: "Model" },
+          { key: "issue", label: "Issue", placeholder: "What's wrong? e.g. brakes squeal" }
+        ],
+        subs: ["Inspection", "Engine", "Brakes", "Suspension", "Electrical", "Body & paint", "Interior"],
+        trades: [
+          { words: ["inspect", "diagnos"],
+            steps: ["Check all fluids", "Inspect the tires", "Scan for trouble codes", "List the repairs"],
+            item: "OBD-II scanner, flashlight",
+            buys: ["OBD-II scanner"] },
+          { words: ["engine", "motor", "tune", "oil", "misfire", "overheat", "smoke"],
+            steps: ["Change oil and filter", "Replace spark plugs", "Replace air filter", "Check belts and hoses"],
+            item: "Socket set, oil drain pan",
+            buys: ["Engine oil", "Oil filter", "Spark plugs", "Air filter"] },
+          { words: ["brake"],
+            steps: ["Lift and secure the vehicle", "Remove the wheels", "Replace brake pads", "Replace rotors", "Bleed the brakes", "Test drive"],
+            item: "Jack stands, C-clamp",
+            buys: ["Brake pads", "Rotors", "Brake fluid"] },
+          { words: ["suspension", "shock", "strut", "clunk", "bounc", "alignment"],
+            steps: ["Inspect bushings", "Replace shocks", "Replace struts", "Get an alignment"],
+            item: "Spring compressor, torque wrench",
+            buys: ["Shocks", "Struts", "Sway bar links"] },
+          { words: ["electric", "wiring", "light", "battery", "start", "fuse"],
+            steps: ["Test the battery", "Check the fuses", "Trace the wiring", "Replace bulbs"],
+            item: "Multimeter, wire crimpers",
+            buys: ["Battery", "Fuses", "Bulbs"] },
+          { words: ["body", "paint", "rust", "dent", "scratch"],
+            steps: ["Remove rust", "Fill dents", "Prime", "Paint", "Clear coat"],
+            item: "DA sander, spray gun",
+            buys: ["Body filler", "Primer", "Paint", "Clear coat"] },
+          { words: ["interior", "seat", "upholster", "carpet"],
+            steps: ["Remove the seats", "Clean the carpets", "Replace upholstery", "Reinstall the seats"],
+            item: "Trim removal tools, shop vac",
+            buys: ["Seat covers", "Floor mats"] }
+        ]
+      }
+    };
+
+    // Projects with no type still ask for these.
+    const DEFAULT_FIELDS = [
+      { key: "year",  label: "Year",  placeholder: "e.g. 2019", numeric: true },
+      { key: "brand", label: "Brand", placeholder: "Brand name" },
+      { key: "model", label: "Model", placeholder: "Model name or number" }
+    ];
+    const CATEGORY_KEYS = ["metal", "wood", "reno", "vehicle"];   // the order the buttons appear in
+
+    function categoryOf(project) {
+      return CATEGORIES[project.category] || null;   // null = no type picked
+    }
+
+    // Which sub-projects to suggest for a project.
+    function subIdeasFor(project) {
+      const cat = categoryOf(project);
+      // Metal, Wood Working and Renovations: the picked kind or room has its own list.
+      if (cat && cat.kinds && cat.kinds[project.kind]) return cat.kinds[project.kind];
+      // Vehicles: put the sub-projects that match the issue first.
+      if (cat && project.category === "vehicle") return vehicleSubIdeas(project, cat);
+      if (cat && project.category !== "reno") return cat.subs;
+      // Renovations with a custom room (or no type): look for words like "kitchen" or "deck".
+      const type = findMatch(PROJECT_TYPES, (project.kindCustom || "") + " " + project.name);
+      if (type) return type.subs;
+      return cat ? cat.subs : null;
+    }
+
+    // e.g. issue "brakes squeal" -> suggest Brakes first, then the rest in the usual order.
+    function vehicleSubIdeas(project, cat) {
+      const issue = (project.issue || "").toLowerCase();
+      if (!issue) return cat.subs;
+      const matches = cat.subs.filter(function (subName) {
+        const trade = findMatch(cat.trades, subName);
+        return trade && trade.words.some(function (word) { return issue.includes(word); });
+      });
+      const others = cat.subs.filter(function (subName) { return !matches.includes(subName); });
+      return matches.concat(others);   // concat joins two lists into one
+    }
+
+    // Find the typical steps/items/purchases for a sub-project:
+    // the project type's own trades first, then the general TRADES list.
+    function tradeFor(project, subName) {
+      const cat = categoryOf(project);
+      return (cat && findMatch(cat.trades, subName)) || findMatch(TRADES, subName);
+    }
+
+    // A row of 4 buttons for picking a project type. Clicking the picked one again un-picks it.
+    function makeCategoryPicker(selected, onPick) {
+      const row = makeEl("div", "cat-picker");
+      CATEGORY_KEYS.forEach(function (key) {
+        const btn = makeButton(CATEGORIES[key].label, "cat-btn" + (key === selected ? " active" : ""), function () {
+          onPick(key === selected ? null : key);
+        });
+        row.appendChild(btn);
+      });
+      return row;
+    }
+
+    // ---------- The questions each type asks ----------
+    // Returns the list of questions for a type. Two sorts:
+    //   { type: "options", ... }  a row of buttons, pick one (Metal, Wood, Renovations)
+    //   { type: "text", ... }     a box you type in (Vehicle, or no type)
+    function fieldsFor(categoryKey) {
+      const cat = CATEGORIES[categoryKey];
+      if (!cat) return DEFAULT_FIELDS.map(function (f) { return Object.assign({ type: "text" }, f); });
+      if (cat.kinds) {
+        const options = Object.keys(cat.kinds);       // the names, e.g. ["Machining", "Fabrication", ...]
+        if (cat.allowCustom) options.push("Custom");
+        return [{ type: "options", key: "kind", label: cat.kindLabel, options: options }];
+      }
+      return cat.fields.map(function (f) { return Object.assign({ type: "text" }, f); });
+      // Object.assign({ type: "text" }, f) makes a copy of f with type: "text" added.
+    }
+
+    // Build the rows for a list of questions.
+    //   values:   where the answers live (a project, or the answers typed into "+ Project" so far)
+    //   onText:   runs as you type in a box
+    //   onOption: runs when you click an option button
+    function makeFieldRows(fields, values, onText, onOption) {
+      const rows = [];
+
+      function textRow(key, label, placeholder, numeric) {
+        const row = makeEl("label", "detail-row");
+        const input = makeEl("input");
+        input.type = "text";
+        input.autocomplete = "off";
+        input.placeholder = placeholder;
+        if (numeric) { input.inputMode = "numeric"; input.maxLength = 4; }
+        input.value = values[key] || "";
+        input.dataset.key = key;
+        input.addEventListener("input", function () { onText(key, input.value.trim()); });
+        row.append(makeEl("span", "detail-label", label), input);
+        return row;
+      }
+
+      fields.forEach(function (field) {
+        if (field.type === "text") {
+          rows.push(textRow(field.key, field.label, field.placeholder, field.numeric));
+          return;
+        }
+        // A row of option buttons. Clicking the picked one again un-picks it.
+        const row = makeEl("div", "detail-row");
+        const picker = makeEl("div", "cat-picker");
+        field.options.forEach(function (option) {
+          const picked = values[field.key] === option;
+          picker.appendChild(makeButton(option, "cat-btn" + (picked ? " active" : ""), function () {
+            onOption(field.key, picked ? null : option);
+          }));
+        });
+        row.append(makeEl("span", "detail-label", field.label), picker);
+        rows.push(row);
+        // "Custom" picked: add a box to type your own
+        if (values[field.key] === "Custom") {
+          rows.push(textRow("kindCustom", "Custom", "Type your own, e.g. Laundry room"));
+        }
+      });
+      return rows;
+    }
+
+    // The type and answers picked in the "+ Project" box (before the project exists).
+    let newProjectCategory = null;
+    let newProjectValues = {};
+
+    function renderNewProjectPicker() {
+      newProjectCats.innerHTML = "";
+      newProjectCats.appendChild(makeCategoryPicker(newProjectCategory, function (key) {
+        newProjectCategory = key;
+        newProjectValues = {};          // a different type asks different questions
+        renderNewProjectPicker();
+        updatePlaceholders();
+        projectInput.focus();
+      }));
+
+      newProjectFields.innerHTML = "";
+      makeFieldRows(fieldsFor(newProjectCategory), newProjectValues,
+        function (key, value) { newProjectValues[key] = value; },
+        function (key, value) {
+          newProjectValues[key] = value;
+          renderNewProjectPicker();     // redraw to show which button is picked
+          const custom = newProjectFields.querySelector('[data-key="kindCustom"]');
+          if (custom) custom.focus();
+        }
+      ).forEach(function (row) { newProjectFields.appendChild(row); });
+    }
+
+    // Set the hint text of every typing box to fit the open project and sub-project.
+    function updatePlaceholders() {
+      // Project box: suggest a project you don't have yet, from the picked type if there is one.
+      const newCat = CATEGORIES[newProjectCategory];
+      const projectIdea = firstUnused(
+        newCat ? newCat.projectIdeas : ["Build a house", "Kitchen remodel", "Bathroom reno", "Backyard deck", "Garage"],
+        projects.map(function (p) { return p.name; })
+      );
+      projectInput.placeholder = projectIdea ? "Project name, e.g. " + projectIdea : "Project name";
+
+      // Sub-project box: suggest the next usual part of this kind of project.
+      const project = currentProject();
+      if (!project) return;   // "My Projects" is showing
+      const subIdeas = subIdeasFor(project);
+      const subNames = project.subs.map(function (s) { return s.name; });
+      const subIdea = subIdeas ? firstUnused(subIdeas, subNames) : null;
+      subInput.placeholder = subIdea ? "Sub-project, e.g. " + subIdea : "Sub-project of " + project.name;
+
+      // The "no sub-projects yet" message gets examples too.
+      if (project.subs.length > 0) {
+        noSubs.textContent = project.image
+          ? "Pick a sub-project above, or click a pin on the picture, to see its steps and purchases."
+          : "Pick a sub-project above to see its steps and purchases.";
+      } else {
+        noSubs.textContent = subIdeas
+          ? "No sub-projects yet. Click + Sub-project to add one, like " + subIdeas.slice(0, 3).join(", ") + "."
+          : "No sub-projects yet. Click + Sub-project to break " + project.name + " into parts.";
+      }
+
+      // Step and purchase boxes: suggest the next step / purchase for this trade.
+      const sub = currentSub();
+      if (!sub) return;
+      const trade = tradeFor(project, sub.name);
+      const stepIdea = trade ? firstUnused(trade.steps, sub.steps.map(function (s) { return s.text; })) : null;
+      const buyIdea = trade ? firstUnused(trade.buys, sub.purchases.map(function (b) { return b.text; })) : null;
+      stepInput.placeholder = stepIdea ? "Next step, e.g. " + stepIdea : "Next step for " + sub.name;
+      purchaseInput.placeholder = buyIdea ? "Item to buy, e.g. " + buyIdea : "Item to buy for " + sub.name;
+    }
+
+    // Hint text for a step's "+ Item" box.
+    function itemPlaceholder(sub) {
+      const trade = tradeFor(currentProject(), sub.name);
+      return trade ? "Item needed, e.g. " + trade.item : "Item needed for this step";
+    }
+
+    // ---------- Opening and closing the typing boxes ----------
+    // Show a box: hide its "+" button, show the form, put the cursor in it.
+    function openBox(button, form) {
+      if (editing) { editing = null; render(); }   // only one box at a time
+      button.classList.add("hidden");
+      form.classList.remove("hidden");
+      form.querySelector("input").focus();
+    }
+
+    // Hide a box: clear what was typed, hide the form, bring back the "+" button.
+    function closeBox(button, form) {
+      if (form === projectForm) { newProjectCategory = null; newProjectValues = {}; renderNewProjectPicker(); }
+      form.reset();
+      form.classList.add("hidden");
+      button.classList.remove("hidden");
+    }
+
+    // Wire up a "+" button and its form: click opens, Cancel/Done or Esc closes.
+    function setupBox(button, form) {
+      button.addEventListener("click", function () { openBox(button, form); });
+      form.querySelector(".cancel-btn").addEventListener("click", function () { closeBox(button, form); });
+      form.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") closeBox(button, form);
+      });
+    }
+
+    setupBox(addProjectBtn, projectForm);
+    setupBox(addSubBtn, subForm);
+    setupBox(addStepBtn, stepForm);
+    setupBox(addPurchaseBtn, purchaseForm);
+
+    // Close every box, e.g. when switching to another project.
+    function closeAllBoxes() {
+      closeBox(addProjectBtn, projectForm);
+      closeBox(addSubBtn, subForm);
+      closeBox(addStepBtn, stepForm);
+      closeBox(addPurchaseBtn, purchaseForm);
+      addingItemFor = null;
+      pinningSub = null;
+    }
+
+    // ---------- Editing ----------
+    // Start editing something: redraw the page so it shows an edit box, then put the cursor in it.
+    function startEditing(thing) {
+      closeAllBoxes();
+      editing = thing;
+      render();
+      const input = document.querySelector(".edit-form input");
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);  // cursor at the end
+    }
+
+    function stopEditing() {
+      editing = null;
+      render();
+    }
+
+    // Build an edit box. `fields` lists the boxes to show, e.g.
+    //   [ { value: "Lumber" }, { value: "4250", type: "number", className: "cost-input" } ]
+    // When you press Save (or Enter), onSave gets what you typed, as a list of text.
+    function makeEditForm(fields, onSave) {
+      const form = makeEl("form", "edit-form");
+
+      const inputs = fields.map(function (field) {
+        const input = makeEl("input", field.className);
+        input.type = field.type || "text";
+        input.value = field.value;
+        input.placeholder = field.placeholder || "";
+        input.autocomplete = "off";
+        if (input.type === "number") { input.min = "0"; input.step = "0.01"; }
+        form.appendChild(input);
+        return input;
+      });
+
+      const saveBtn = makeEl("button", "primary-btn", "Save");
+      saveBtn.type = "submit";
+      form.append(saveBtn, makeButton("Cancel", "cancel-btn", stopEditing));
+
+      form.addEventListener("submit", function (event) {
+        event.preventDefault();
+        const values = inputs.map(function (input) { return input.value.trim(); });
+        if (values[0] === "") return;   // don't allow an empty name
+        onSave(values);
+        update();                       // save and redraw (this also ends editing)
+      });
+      form.addEventListener("keydown", function (event) {
+        if (event.key === "Escape") stopEditing();
+      });
+
+      return form;
+    }
+
+    // The two Rename buttons are always on the page
+    document.getElementById("rename-project").addEventListener("click", function () {
+      startEditing(currentProject());
+    });
+    document.getElementById("rename-sub").addEventListener("click", function () {
+      startEditing(currentSub());
+    });
+
+    // ---------- 3d. Drawing: project tabs ----------
+    function renderProjects() {
+      const project = currentProject();
+      projectTabs.innerHTML = "";
+
+      // The first tab is always "My Projects", which lists every project.
+      const homeTab = makeButton("My Projects", "tab home-tab" + (project ? "" : " active"), function () {
+        currentProjectId = null;
+        closeAllBoxes();
+        update();
+      });
+      projectTabs.appendChild(homeTab);
+
+      projects.forEach(function (p) {
+        const tab = makeButton(p.name, "tab", function () {
+          currentProjectId = p.id;
+          p.currentSubId = null;   // nothing open until you pick a sub-project
+          closeAllBoxes();
+          update();
+        });
+        if (project && p.id === project.id) tab.classList.add("active");
+        projectTabs.appendChild(tab);
+      });
+
+      // Put the "+ Project" button back at the end of the row of tabs.
+      projectTabs.appendChild(addProjectBtn);
+
+      if (!project) return;   // "My Projects" is showing: no single project to draw
+
+      // Show the project's name, or an edit box if you're renaming it.
+      projectTitleArea.innerHTML = "";
+      if (editing === project) {
+        projectTitleArea.appendChild(makeEditForm([{ value: project.name }], function (values) {
+          project.name = values[0];
+        }));
+      } else {
+        projectTitleArea.appendChild(makeEl("h2", "", project.name));
+      }
+
+      renderProjectDetails(project);
+    }
+
+    // ---------- Drawing: the project's Year / Brand / Model ----------
+    function renderProjectDetails(project) {
+      projectDetails.innerHTML = "";
+
+      const summary = projectSummary(project);
+
+      // If you've never opened or closed this panel, it starts open when the
+      // details are still empty (so it "asks" for them), and closed once filled in.
+      const open = project.detailsOpen !== undefined ? project.detailsOpen : summary === "";
+
+      // Top line: a box to open/close the panel, then the summary
+      const top = makeEl("div", "row project-info");
+      const toggle = makeButton(
+        open ? "▾" : "▸",
+        "toggle-box" + (open ? " open" : ""),
+        function () { project.detailsOpen = !open; update(); },
+        "Show or hide the project's details"
+      );
+      top.appendChild(toggle);
+      const cat = categoryOf(project);
+      if (cat) top.appendChild(makeEl("span", "cat-tag", cat.label));   // e.g. a small "VEHICLE" tag
+      top.appendChild(makeEl("span", "text" + (summary ? "" : " muted"),
+        summary || (cat ? cat.ask : "Add year, brand and model")));
+      projectDetails.appendChild(top);
+
+      if (!open) return;
+
+      // The questions. Typed answers save as you type; option buttons save when clicked.
+      const box = makeEl("div", "items details");
+
+      // Type: the same 4 buttons as in the "+ Project" box, to set or change it later.
+      const typeRow = makeEl("div", "detail-row");
+      typeRow.append(
+        makeEl("span", "detail-label", "Type"),
+        makeCategoryPicker(project.category, function (key) { project.category = key; update(); })
+      );
+      box.appendChild(typeRow);
+
+      makeFieldRows(fieldsFor(project.category), project,
+        function (key, value) { project[key] = value; save(); },
+        function (key, value) { project[key] = value; update(); }
+      ).forEach(function (row) { box.appendChild(row); });
+
+      projectDetails.appendChild(box);
+    }
+
+    // A one-line summary of a project's answers, e.g. "Machining", "Kitchen",
+    // or "2012 · Make · Model · Issue: brakes squeal". Empty answers are skipped.
+    function projectSummary(project) {
+      const cat = categoryOf(project);
+      if (cat && cat.kinds) {
+        if (project.kind === "Custom") return project.kindCustom || "Custom";
+        return project.kind || "";
+      }
+      const parts = [project.year, project.brand, project.model].filter(function (part) { return part; });
+      if (project.category === "vehicle" && project.issue) parts.push("Issue: " + project.issue);
+      return parts.join(" · ");
+    }
+
+    // ---------- 3e. Drawing: sub-project tabs ----------
+    function renderSubs() {
+      const project = currentProject();
+      const sub = currentSub();
+      subTabs.innerHTML = "";
+
+      project.subs.forEach(function (s) {
+        // Label shows how many steps are finished, e.g. "Framing 2/5"
+        const tab = makeButton(s.name + "  " + progress(s.steps), "tab sub-tab", function () {
+          // Click a sub-project to open it; click the open one again to close it.
+          project.currentSubId = (sub && s.id === sub.id) ? null : s.id;
+          closeAllBoxes();
+          update();
+        });
+        if (sub && s.id === sub.id) tab.classList.add("active");
+        subTabs.appendChild(tab);
+      });
+      subTabs.appendChild(addSubBtn);  // "+ Sub-project" goes at the end of the row
+
+      // Show the sub-project box only if there is a sub-project to show.
+      noSubs.classList.toggle("hidden", sub !== null);
+      subArea.classList.toggle("hidden", sub === null);
+      // Same for the sub-project's name
+      subTitleArea.innerHTML = "";
+      if (sub && editing === sub) {
+        subTitleArea.appendChild(makeEditForm([{ value: sub.name }], function (values) {
+          sub.name = values[0];
+        }));
+      } else if (sub) {
+        subTitleArea.appendChild(makeEl("h3", "", sub.name));
+      }
+    }
+
+    // ---------- 3f. Drawing: order of operations (steps + items needed) ----------
+    function renderSteps() {
+      const sub = currentSub();
+      stepList.innerHTML = "";
+      if (!sub) return;
+
+      if (sub.steps.length === 0) {
+        stepList.appendChild(makeEl("li", "empty", "No steps yet."));
+      }
+
+      sub.steps.forEach(function (step, index) {
+        const li = makeEl("li");
+        li.dataset.step = step.id;   // a label so we can find this step again later
+
+        // The step's own row: number, checkbox, text, buttons
+        const row = makeEl("div", "row");
+        if (step.done) row.classList.add("done");
+
+        // The box beside the number: opens/closes this step's "items needed" list.
+        // ▸ = closed, ▾ = open (the box also turns black when open).
+        const itemsBtn = makeButton(
+          step.open ? "▾" : "▸",
+          "toggle-box" + (step.open ? " open" : ""),
+          function () { step.open = !step.open; update(); },
+          "Show or hide the items needed for this step"
+        );
+
+        // A small "1/3 items" note, only if the step has items.
+        const itemCount = makeEl("span", "item-count",
+          step.items.length > 0 ? progress(step.items) + " items" : "");
+
+        const upBtn = makeButton("↑", "icon-btn", function () {
+          moveItem(sub.steps, index, -1); update();
+        }, "Move up");
+        upBtn.disabled = index === 0;
+
+        const downBtn = makeButton("↓", "icon-btn", function () {
+          moveItem(sub.steps, index, +1); update();
+        }, "Move down");
+        downBtn.disabled = index === sub.steps.length - 1;
+
+        if (editing === step) {
+          // Editing this step: show its number and an edit box instead of the normal row
+          row.append(
+            makeEl("span", "num", (index + 1) + "."),
+            makeEditForm([{ value: step.text }], function (values) { step.text = values[0]; })
+          );
+        } else {
+          row.append(
+            // Left side: number, items box, step text
+            makeEl("span", "num", (index + 1) + "."),
+            itemsBtn,
+            makeEl("span", "text", step.text),
+            itemCount,
+            // Right side: edit, move, cross off, delete
+            makeButton("✎", "icon-btn push-right", function () { startEditing(step); }, "Edit step"),
+            upBtn,
+            downBtn,
+            makeCheckbox(step.done, function (checked) { step.done = checked; update(); }),
+            makeButton("✕", "icon-btn", function () { sub.steps.splice(index, 1); update(); }, "Delete step")
+          );
+        }
+        li.appendChild(row);
+
+        // The "items needed" box, only drawn when the step is opened
+        if (step.open) {
+          const box = makeEl("div", "items");
+          const itemList = makeEl("ul");
+
+          step.items.forEach(function (item, itemIndex) {
+            const itemRow = makeEl("li", "row");
+            if (item.done) itemRow.classList.add("done");
+            if (editing === item) {
+              itemRow.appendChild(makeEditForm([{ value: item.text }], function (values) { item.text = values[0]; }));
+            } else {
+              itemRow.append(
+                makeEl("span", "text", item.text),
+                // Right side: edit, cross off, delete
+                makeButton("✎", "icon-btn", function () { startEditing(item); }, "Edit item"),
+                makeCheckbox(item.done, function (checked) { item.done = checked; update(); }),
+                makeButton("✕", "icon-btn", function () { step.items.splice(itemIndex, 1); update(); }, "Delete item")
+              );
+            }
+            itemList.appendChild(itemRow);
+          });
+
+          box.appendChild(itemList);
+
+          if (addingItemFor === step.id) {
+            // The "+ Item" box is open for this step: draw a little form.
+            const itemForm = makeEl("form");
+            const itemInput = makeEl("input", "item-input");
+            itemInput.type = "text";
+            itemInput.placeholder = itemPlaceholder(sub);
+            itemInput.autocomplete = "off";
+            const addBtn = makeEl("button", "primary-btn", "Add");
+            addBtn.type = "submit";
+            const doneBtn = makeButton("Done", "cancel-btn", function () {
+              addingItemFor = null;
+              render();
+            });
+            itemForm.append(itemInput, addBtn, doneBtn);
+
+            itemForm.addEventListener("submit", function (event) {
+              event.preventDefault();
+              const text = itemInput.value.trim();
+              if (text === "") return;
+              step.items.push({ text: text, done: false });
+              update();
+              focusItemInput(step.id);   // ready for the next item
+            });
+            itemForm.addEventListener("keydown", function (event) {
+              if (event.key === "Escape") { addingItemFor = null; render(); }
+            });
+            box.appendChild(itemForm);
+          } else {
+            // Box closed: just show a "+ Item" button.
+            box.appendChild(makeButton("+ Item", "add-btn", function () {
+              editing = null;
+              addingItemFor = step.id;
+              render();
+              focusItemInput(step.id);
+            }));
+          }
+
+          li.appendChild(box);
+        }
+
+        stepList.appendChild(li);
+      });
+    }
+
+    // The page gets redrawn, so find a step's (new) item box and put the cursor in it.
+    function focusItemInput(stepId) {
+      document.querySelector('[data-step="' + stepId + '"] .item-input').focus();
+    }
+
+    // Join a purchase's details into one short line, e.g. "Supplier · Brand · #12345".
+    // Empty details are skipped.
+    function detailSummary(purchase) {
+      const parts = [];
+      if (purchase.supplier) parts.push(purchase.supplier);
+      if (purchase.brand) parts.push(purchase.brand);
+      if (purchase.partNumber) parts.push("#" + purchase.partNumber);
+      return parts.join(" · ");
+    }
+
+    // ---------- 3g. Drawing: purchases ----------
+    function renderPurchases() {
+      const sub = currentSub();
+      purchaseList.innerHTML = "";
+      if (!sub) return;
+
+      let total = 0;
+      let stillToBuy = 0;
+
+      sub.purchases.forEach(function (purchase, index) {
+        const li = makeEl("li");
+        const row = makeEl("div", "row");
+        if (purchase.done) row.classList.add("done");
+
+        if (editing === purchase) {
+          // Two boxes: the item name and its price
+          row.appendChild(makeEditForm([
+            { value: purchase.text },
+            { value: purchase.cost === null ? "" : String(purchase.cost), type: "number", className: "cost-input", placeholder: "$" }
+          ], function (values) {
+            purchase.text = values[0];
+            const cost = parseFloat(values[1]);
+            purchase.cost = isNaN(cost) ? null : cost;
+          }));
+        } else {
+          // The box on the left opens the details drop-down (supplier, brand, part #)
+          const detailsBtn = makeButton(
+            purchase.open ? "▾" : "▸",
+            "toggle-box" + (purchase.open ? " open" : ""),
+            function () { purchase.open = !purchase.open; update(); },
+            "Show or hide supplier, brand and part number"
+          );
+
+          // The name, plus a small grey summary of the details when the drop-down is closed
+          const text = makeEl("span", "text", purchase.text);
+          const summary = detailSummary(purchase);
+          if (!purchase.open && summary) {
+            text.appendChild(makeEl("small", "details-summary", summary));
+          }
+
+          // Right side, kept together in one group so it always sits on the right:
+          // price, edit, cross off, delete
+          const actions = makeEl("div", "row-actions push-right");
+          actions.append(
+            makeEl("span", "price", purchase.cost !== null ? money(purchase.cost) : ""),
+            makeButton("✎", "icon-btn", function () { startEditing(purchase); }, "Edit purchase"),
+            makeCheckbox(purchase.done, function (checked) { purchase.done = checked; update(); }),
+            makeButton("✕", "icon-btn", function () { sub.purchases.splice(index, 1); update(); }, "Delete purchase")
+          );
+
+          // Left side: details box, name
+          row.append(detailsBtn, text, actions);
+        }
+        li.appendChild(row);
+
+        // The details drop-down: three boxes you can type in at any time.
+        if (purchase.open && editing !== purchase) {
+          const details = makeEl("div", "items details");
+          [
+            { key: "supplier",   label: "Supplier", placeholder: "Where you'll buy it" },
+            { key: "brand",      label: "Brand",    placeholder: "Brand name" },
+            { key: "partNumber", label: "Part #",   placeholder: "Part or model number" }
+          ].forEach(function (field) {
+            const label = makeEl("label", "detail-row");
+            const input = makeEl("input");
+            input.type = "text";
+            input.autocomplete = "off";
+            input.placeholder = field.placeholder;
+            input.value = purchase[field.key] || "";   // purchase["brand"] is the same as purchase.brand
+            // Save after every key you type. We only save (no redraw), so the
+            // cursor stays where it is while you type.
+            input.addEventListener("input", function () {
+              purchase[field.key] = input.value.trim();
+              save();
+            });
+            label.append(makeEl("span", "detail-label", field.label), input);
+            details.appendChild(label);
+          });
+          li.appendChild(details);
+        }
+
+        purchaseList.appendChild(li);
+
+        // Add up the prices as we go
+        if (purchase.cost !== null) {
+          total += purchase.cost;
+          if (!purchase.done) stillToBuy += purchase.cost;
+        }
+      });
+
+      if (sub.purchases.length === 0) {
+        purchaseList.appendChild(makeEl("li", "empty", "Nothing to buy yet."));
+        purchaseTotal.textContent = "";
+      } else {
+        purchaseTotal.textContent = "Total " + money(total) + "  ·  Still to buy " + money(stillToBuy);
+      }
+    }
+
+    // ---------- Drawing: the project's picture, with sub-projects pinned to it ----------
+    // While you're placing a pin, this holds the sub-project being pinned. null = not pinning.
+    let pinningSub = null;
+
+    function renderPicture() {
+      const project = currentProject();
+      const sub = currentSub();
+      projectPicture.innerHTML = "";
+
+      // No picture yet: just show buttons to add one.
+      if (!project.image) {
+        const tools = makeEl("div", "picture-tools");
+        tools.appendChild(makeButton("+ Add picture", "add-tab tab", function () { pictureInput.click(); },
+          "Choose a photo (on a phone you can take one)"));
+        const search = findPictureLink(project);
+        if (search) tools.appendChild(search);
+        projectPicture.appendChild(tools);
+        return;
+      }
+
+      // The picture, with a pin for each sub-project that has been placed on it.
+      const wrap = makeEl("div", "picture-wrap" + (pinningSub ? " pinning" : ""));
+      const img = makeEl("img");
+      img.src = project.image;
+      img.alt = projectSummary(project) || project.name;
+
+      // Clicking the picture while pinning puts the pin where you clicked.
+      img.addEventListener("click", function (event) {
+        if (!pinningSub) return;
+        const box = img.getBoundingClientRect();
+        // Store the spot as a percentage of the picture's width and height,
+        // so the pin stays in the right place whatever size the picture is shown at.
+        pinningSub.pin = {
+          x: Math.round((event.clientX - box.left) / box.width * 1000) / 10,
+          y: Math.round((event.clientY - box.top) / box.height * 1000) / 10
+        };
+        update();
+      });
+      wrap.appendChild(img);
+
+      project.subs.forEach(function (s) {
+        if (!s.pin) return;
+        const pin = makeButton("", "pin" + (sub && s.id === sub.id ? " active" : ""), function () {
+          // Clicking a pin opens that sub-project
+          project.currentSubId = s.id;
+          closeAllBoxes();
+          update();
+        }, "Open " + s.name);
+        if (s.pin.x > 60) pin.classList.add("left");   // near the right edge: label goes on the left
+        pin.style.left = s.pin.x + "%";
+        pin.style.top = s.pin.y + "%";
+        pin.append(makeEl("span", "dot"), makeEl("span", "pin-label", s.name));
+        wrap.appendChild(pin);
+      });
+      projectPicture.appendChild(wrap);
+
+      // Buttons under the picture
+      const tools = makeEl("div", "picture-tools");
+      if (pinningSub) {
+        tools.append(
+          makeEl("span", "pin-hint", "Click on the picture where " + pinningSub.name + " goes"),
+          makeButton("Cancel", "outline-btn", function () { pinningSub = null; render(); })
+        );
+      } else {
+        if (sub) {
+          tools.appendChild(makeButton(
+            (sub.pin ? "Move pin: " : "Pin to picture: ") + sub.name, "outline-btn",
+            function () { closeAllBoxes(); pinningSub = sub; render(); }
+          ));
+          if (sub.pin) {
+            tools.appendChild(makeButton("Remove pin", "outline-btn", function () { sub.pin = null; update(); }));
+          }
+        }
+        tools.appendChild(makeButton("Change picture", "outline-btn", function () { pictureInput.click(); }));
+        tools.appendChild(makeButton("Remove picture", "outline-btn", function () {
+          askConfirm("Remove this picture? Your pins will be removed too.", function () {
+            forgetPicture(project);
+            project.image = null;
+            project.subs.forEach(function (s) { s.pin = null; });
+            update();
+          }, "Remove");
+        }));
+      }
+      projectPicture.appendChild(tools);
+    }
+
+    // A link that searches the web for pictures of this equipment, e.g. "2007 Ingersoll Rand G25".
+    // Only shown once you've entered a year, brand or model.
+    function findPictureLink(project) {
+      const cat = categoryOf(project);
+      if (cat && cat.kinds) return null;   // Metal, Wood and Renovations don't ask for year/brand/model
+      const summary = [project.year, project.brand, project.model].filter(function (x) { return x; }).join(" ");
+      if (!summary) return null;
+      const link = makeEl("a", "outline-btn find-link", "Find a picture of " + summary + " ↗");
+      // encodeURIComponent makes the words safe to put in a web address (spaces become %20 etc.)
+      link.href = "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(summary);
+      link.target = "_blank";      // open in a new tab
+      link.rel = "noopener";
+      return link;
+    }
+
+    // When you choose a photo: shrink it, then store it with the project.
+    pictureInput.addEventListener("change", function () {
+      const file = pictureInput.files[0];
+      pictureInput.value = "";     // so choosing the same file again still counts as a change
+      if (!file) return;
+      const project = currentProject();
+      shrinkImage(file, function (dataUrl) {
+        const old = { image: project.image, imageId: project.imageId };
+        project.image = dataUrl;   // show it straight away
+        delete project.imageId;
+        if (cloud && cloud.assets) {
+          // Connected to your account: store the picture there (save() waits for this, see 3k)
+          render();
+          uploadPicture(project).then(function () { forgetPicture(old); });
+          return;
+        }
+        if (!save()) {             // not enough room in the browser's storage
+          project.image = old.image;
+          if (old.imageId) project.imageId = old.imageId;
+        }
+        render();
+      });
+    });
+
+    // Photos straight from a phone are big. Draw the photo smaller onto a "canvas" (a
+    // drawing area) and save that as a compressed JPEG, so it fits in the browser's storage.
+    function shrinkImage(file, done) {
+      const reader = new FileReader();
+      reader.onload = function () {
+        const img = new Image();
+        img.onload = function () {
+          const maxSize = 900;   // longest side, in pixels
+          const scale = Math.min(1, maxSize / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+          done(canvas.toDataURL("image/jpeg", 0.8));   // 0.8 = 80% quality
+        };
+        img.onerror = function () { showMessage("Sorry, that file couldn't be opened as a picture."); };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // ---------- Drawing: "My Projects", a card for every project ----------
+    // Add up a project's progress across all its sub-projects.
+    function projectStats(project) {
+      let steps = 0, stepsDone = 0, stillToBuy = 0;
+      project.subs.forEach(function (sub) {
+        steps += sub.steps.length;
+        stepsDone += sub.steps.filter(function (s) { return s.done; }).length;
+        sub.purchases.forEach(function (b) {
+          if (!b.done && b.cost !== null && b.cost !== undefined) stillToBuy += b.cost;
+        });
+      });
+      return { steps: steps, stepsDone: stepsDone, stillToBuy: stillToBuy };
+    }
+
+    function renderOverview() {
+      overview.innerHTML = "";
+      overview.appendChild(makeEl("h2", "overview-title", "My Projects"));
+
+      if (projects.length === 0) {
+        overview.appendChild(makeEl("p", "empty", "No projects yet. Click + Project to start one."));
+        return;
+      }
+
+      const grid = makeEl("div", "overview-grid");
+      projects.forEach(function (p) {
+        // The whole card is one big button: click it to open the project.
+        const card = makeButton("", "project-card", function () {
+          currentProjectId = p.id;
+          p.currentSubId = null;
+          closeAllBoxes();
+          update();
+        }, "Open " + p.name);
+
+        // Picture (or an empty box with the type's first letter)
+        const thumb = makeEl("div", "card-thumb");
+        if (p.image) {
+          const img = makeEl("img");
+          img.src = p.image;
+          img.alt = "";
+          thumb.appendChild(img);
+        } else {
+          const cat = categoryOf(p);
+          thumb.classList.add("no-picture");
+          thumb.textContent = cat ? cat.label.charAt(0) : p.name.charAt(0).toUpperCase();
+        }
+        card.appendChild(thumb);
+
+        card.appendChild(makeEl("span", "card-name", p.name));
+
+        // Type tag and details, e.g. [METAL] Machining
+        const info = makeEl("span", "card-info");
+        const cat = categoryOf(p);
+        if (cat) info.appendChild(makeEl("span", "cat-tag", cat.label));
+        const summary = projectSummary(p);
+        if (summary) info.appendChild(makeEl("span", "card-summary", summary));
+        card.appendChild(info);
+
+        // Progress: steps done across every sub-project, with a bar
+        const stats = projectStats(p);
+        const subWord = p.subs.length === 1 ? "sub-project" : "sub-projects";
+        card.appendChild(makeEl("span", "card-stats",
+          p.subs.length + " " + subWord + " · " + stats.stepsDone + "/" + stats.steps + " steps"));
+        const bar = makeEl("span", "progress");
+        const fill = makeEl("span", "progress-fill");
+        fill.style.width = (stats.steps ? Math.round(stats.stepsDone / stats.steps * 100) : 0) + "%";
+        bar.appendChild(fill);
+        card.appendChild(bar);
+
+        if (stats.stillToBuy > 0) {
+          card.appendChild(makeEl("span", "card-stats", "Still to buy " + money(stats.stillToBuy)));
+        }
+
+        grid.appendChild(card);
+      });
+      overview.appendChild(grid);
+    }
+
+    // ---------- 3h. Redraw everything ----------
+    function render() {
+      renderProjects();
+
+      // Show either "My Projects" or the open project, never both.
+      const project = currentProject();
+      overview.classList.toggle("hidden", project !== null);
+      projectView.classList.toggle("hidden", project === null);
+      if (!project) {
+        renderOverview();
+        updatePlaceholders();
+        return;
+      }
+
+      renderPicture();
+      renderSubs();
+      renderSteps();
+      renderPurchases();
+      updatePlaceholders();
+    }
+
+    // ---------- 3i. Forms and buttons that are always on the page ----------
+
+    // New project
+    projectForm.addEventListener("submit", function (event) {
+      event.preventDefault();   // stop the form from reloading the page
+      const name = projectInput.value.trim();
+      if (name === "") return;
+      const project = {
+        id: newId(),
+        name: name,
+        subs: [],
+        category: newProjectCategory     // "metal", "wood", "reno", "vehicle" or null
+      };
+      // Copy in the answers to the type's questions (kind, year, make, issue...)
+      Object.keys(newProjectValues).forEach(function (key) {
+        if (newProjectValues[key]) project[key] = newProjectValues[key];
+      });
+      projects.push(project);
+      currentProjectId = project.id;   // open it straight away
+      closeAllBoxes();
+      update();
+    });
+
+    // Delete the open project
+    document.getElementById("delete-project").addEventListener("click", function () {
+      const project = currentProject();
+      askConfirm('Delete "' + project.name + '" and everything in it?', function () {
+        forgetPicture(project);
+        projects = projects.filter(function (p) { return p.id !== project.id; });
+        currentProjectId = null;   // back to "My Projects"
+        closeAllBoxes();
+        update();
+      }, "Delete");
+    });
+
+    // New sub-project
+    subForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const name = subInput.value.trim();
+      if (name === "") return;
+      const project = currentProject();
+      const sub = { id: newId(), name: name, steps: [], purchases: [] };
+      project.subs.push(sub);
+      project.currentSubId = sub.id;
+      closeAllBoxes();
+      update();
+    });
+
+    // Delete the open sub-project
+    document.getElementById("delete-sub").addEventListener("click", function () {
+      const project = currentProject();
+      const sub = currentSub();
+      askConfirm('Delete "' + sub.name + '" and all its steps and purchases?', function () {
+        project.subs = project.subs.filter(function (s) { return s.id !== sub.id; });
+        project.currentSubId = null;   // nothing open after deleting
+        closeAllBoxes();
+        update();
+      }, "Delete");
+    });
+
+    // New step
+    stepForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const text = stepInput.value.trim();
+      if (text === "") return;
+      currentSub().steps.push({ id: newId(), text: text, done: false, open: false, items: [] });
+      stepInput.value = "";
+      update();
+      stepInput.focus();
+    });
+
+    // New purchase
+    purchaseForm.addEventListener("submit", function (event) {
+      event.preventDefault();
+      const text = purchaseInput.value.trim();
+      if (text === "") return;
+      const cost = parseFloat(costInput.value);   // turns "12.50" into the number 12.5
+      currentSub().purchases.push({
+        text: text,
+        cost: isNaN(cost) ? null : cost,           // no price typed -> null
+        done: false,
+        open: false,                               // details drop-down closed
+        supplier: "",
+        brand: "",
+        partNumber: ""
+      });
+      purchaseInput.value = "";
+      costInput.value = "";
+      update();
+      purchaseInput.focus();
+    });
+
+    // ---------- 3j. Draw everything once when the page first loads ----------
+    // Only save at start-up if older data was converted. Otherwise there's
+    // nothing new to save, and not saving means a page that loads oddly can
+    // never write over your real data with an empty list.
+    // (The start-up code is at the very end, after everything it uses has been set up.)
+
+    // ---------- 3k. Saving to your account (phone + computer) ----------
+    // When this page is opened from claude.ai, it can keep data in your account.
+    // Each project is saved as its own "document" in a private folder only you can read:
+    //   data/users/<your id>/<project id>
+    // Opened as a plain file on your computer, none of this exists, and the page
+    // just uses this browser's storage like before.
+    let cloud = null;          // { db, assets, folder } once connected
+    let cloudReady = false;    // true once we've heard back from your account
+    const cloudSaved = {};     // project id -> the text we last saved (or received) for it
+    const writing = {};        // project id -> true while a save is on its way
+    const writeAgain = {};     // project id -> a newer version to save once that one finishes
+    const uploading = {};      // project id -> true while its picture uploads
+    let waitingSnapshot = null;   // news from another device, held while you're typing
+
+    function setStatus(kind) {
+      const el = document.getElementById("sync-status");
+      const words = {
+        local: ["Saved on this device", "ok"],
+        connecting: ["Connecting to your account…", ""],
+        saving: ["Saving…", "ok"],
+        saved: ["Saved to your account: open this page on any device", "ok"],
+        offline: ["Can't reach your account right now. Changes are kept on this device for the moment.", "warn"]
+      }[kind];
+      el.textContent = words[0];
+      el.className = "sync-status " + words[1];
+    }
+
+    // JSON text with the keys in a-z order, so the same project always gives the same text.
+    function stableText(value) {
+      if (Array.isArray(value)) return "[" + value.map(stableText).join(",") + "]";
+      if (value && typeof value === "object") {
+        return "{" + Object.keys(value).sort().filter(function (k) { return value[k] !== undefined; })
+          .map(function (k) { return JSON.stringify(k) + ":" + stableText(value[k]); }).join(",") + "}";
+      }
+      return JSON.stringify(value === undefined ? null : value);
+    }
+
+    // What gets saved for a project: everything except which sub-project is open on this screen.
+    function cloudCopy(project, position) {
+      const copy = JSON.parse(JSON.stringify(project));   // a deep copy
+      delete copy.currentSubId;
+      copy.order = position;                               // so the tabs keep their order
+      return copy;
+    }
+
+    async function connectToCloud() {
+      // window.claude only exists when the page is opened from claude.ai
+      if (!window.claude || !window.claude.use) { setStatus("local"); return; }
+      setStatus("connecting");
+      const timer = setTimeout(function () { if (!cloudReady) setStatus("offline"); }, 10000);
+      try {
+        const db = await window.claude.use("db");
+        const user = await window.claude.use("user");
+        const myId = user ? await user.id() : null;
+        if (!db || !myId) { clearTimeout(timer); setStatus("local"); return; }
+        cloud = { db: db, assets: await window.claude.use("assets"), folder: "data/users/" + myId };
+        // onSnapshot: run this now, and again whenever anything in the folder changes
+        // (for example when you edit on your phone while the computer has it open).
+        db.collection(cloud.folder).onSnapshot(function (snap) {
+          if (snap.metadata && snap.metadata.fromCache && !cloudReady) return;   // wait for the real answer
+          clearTimeout(timer);
+          receive(snap);
+        }, function () { setStatus("offline"); });
+      } catch (error) {
+        clearTimeout(timer);
+        setStatus("offline");
+      }
+    }
+
+    // Are you in the middle of typing? Then don't redraw under your fingers.
+    function isTyping() {
+      const el = document.activeElement;
+      return el && el.closest(".app") && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
+    }
+    document.addEventListener("focusout", function () {
+      setTimeout(function () {
+        if (waitingSnapshot && !isTyping()) { const s = waitingSnapshot; waitingSnapshot = null; receive(s); }
+      }, 300);
+    });
+
+    function receive(snap) {
+      if (!cloudReady) {
+        cloudReady = true;
+        if (snap.docs.length === 0) {
+          // Nothing in your account yet: upload what's on this device (if anything).
+          setStatus("saved");
+          pushToCloud();
+          return;
+        }
+      } else if (isTyping()) {
+        waitingSnapshot = snap;   // apply it when you click away
+        return;
+      }
+
+      let changed = false;
+      const fromCloud = snap.docs.map(function (d) {
+        const data = JSON.parse(JSON.stringify(d.data()));   // an editable copy
+        const text = stableText(data);
+        if (!writing[d.id] && cloudSaved[d.id] !== text) changed = true;
+        cloudSaved[d.id] = text;
+        data.id = d.id;
+        return data;
+      });
+      const cloudIds = fromCloud.map(function (p) { return p.id; });
+      Object.keys(cloudSaved).forEach(function (id) {
+        if (cloudIds.indexOf(id) === -1 && !writing[id]) { delete cloudSaved[id]; changed = true; }
+      });
+      if (!changed && projects.length === fromCloud.length) { if (!anyWriting()) setStatus("saved"); return; }
+
+      // Use your account's version, but keep any project still being saved from this device.
+      fromCloud.sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+      projects = fromCloud.map(function (p) {
+        const mine = projects.find(function (x) { return x.id === p.id; });
+        if (mine && writing[p.id]) return mine;
+        delete p.order;
+        p.subs = p.subs || [];
+        p.currentSubId = mine ? mine.currentSubId : null;   // keep the open sub-project on this screen
+        return p;
+      });
+      if (!currentProject()) currentProjectId = null;
+      try { localStorage.setItem("projects", JSON.stringify(projects)); } catch (e) { /* spare copy only */ }
+      if (!anyWriting()) setStatus("saved");
+      render();
+    }
+
+    function anyWriting() {
+      return Object.keys(writing).length > 0 || Object.keys(uploading).length > 0;
+    }
+
+    // Save every project that changed since last time, and remove deleted ones.
+    function pushToCloud() {
+      if (!cloud || !cloudReady) return;
+      const stillHere = {};
+      projects.forEach(function (project, position) {
+        stillHere[project.id] = true;
+        // A picture still inside the project (from this device or a backup): upload it first.
+        if (project.image && project.image.indexOf("data:") === 0 && cloud.assets) {
+          uploadPicture(project);
+          return;
+        }
+        const copy = cloudCopy(project, position);
+        const text = stableText(copy);
+        if (cloudSaved[project.id] === text) return;   // no change
+        cloudSaved[project.id] = text;
+        writeDoc(project.id, copy);
+      });
+      Object.keys(cloudSaved).forEach(function (id) {
+        if (!stillHere[id]) { delete cloudSaved[id]; writeDoc(id, null); }
+      });
+    }
+
+    // One save at a time per project; if more changes come in meanwhile, save the newest after.
+    function writeDoc(id, data) {
+      if (writing[id]) { writeAgain[id] = { data: data }; return; }
+      writing[id] = true;
+      setStatus("saving");
+      const doc = cloud.db.collection(cloud.folder).doc(id);
+      const request = data ? doc.set(data) : doc.delete();
+      Promise.resolve(request).then(function () {
+        delete writing[id];
+        if (writeAgain[id]) { const next = writeAgain[id]; delete writeAgain[id]; writeDoc(id, next.data); }
+        else if (!anyWriting()) setStatus("saved");
+      }, function () {
+        delete writing[id];
+        delete cloudSaved[id];   // so the next change tries again
+        setStatus("offline");
+      });
+    }
+
+    // Upload a project's picture to your account's file storage, then save the project.
+    function uploadPicture(project) {
+      if (uploading[project.id]) return Promise.resolve();
+      uploading[project.id] = true;
+      setStatus("saving");
+      const dataUrl = project.image;
+      // Turn the picture text back into a file ("blob") to upload
+      const bytes = atob(dataUrl.split(",")[1]);
+      const array = new Uint8Array(bytes.length);
+      for (let i = 0; i < bytes.length; i++) array[i] = bytes.charCodeAt(i);
+      const blob = new Blob([array], { type: "image/jpeg" });
+      return cloud.assets.upload(blob).then(function (file) {
+        delete uploading[project.id];
+        if (project.image === dataUrl) {   // still the same picture
+          project.image = "/_blob/" + file.id;
+          project.imageId = file.id;
+        }
+        save();
+        render();
+      }, function () {
+        delete uploading[project.id];
+        project.image = null;
+        delete project.imageId;
+        save();
+        render();
+        showMessage("Sorry, that picture couldn't be saved to your account. Try a smaller one.");
+      });
+    }
+
+    // Delete a picture that's no longer used from your account's file storage.
+    function forgetPicture(holder) {
+      if (cloud && cloud.assets && holder.imageId) {
+        Promise.resolve(cloud.assets.delete(holder.imageId)).catch(function () { /* already gone */ });
+      }
+    }
+
+    // ---------- 3l. Backup: copy everything as text, or paste it back ----------
+    const backupText = document.getElementById("backup-text");
+    const backupMsg = document.getElementById("backup-msg");
+    document.getElementById("copy-backup").addEventListener("click", function () {
+      backupText.value = JSON.stringify({ app: "project-planner", projects: projects });
+      backupText.select();   // highlighted, so you can also copy it yourself
+      try {
+        navigator.clipboard.writeText(backupText.value).then(function () {
+          backupMsg.textContent = "Copied " + projects.length + " projects";
+        }, function () { backupMsg.textContent = "Copy the highlighted text"; });
+      } catch (e) { backupMsg.textContent = "Copy the highlighted text"; }
+    });
+    document.getElementById("restore-backup").addEventListener("click", function () {
+      restoreFrom(backupText.value);
+    });
+    function restoreFrom(text) {
+      let list;
+      try {
+        const data = JSON.parse(text);
+        list = Array.isArray(data) ? data : data.projects;
+        if (!Array.isArray(list)) throw new Error("no projects");
+      } catch (e) {
+        showMessage("That doesn't look like a backup. Click Copy backup in the other planner, then paste here.");
+        return;
+      }
+      list = list.filter(function (p) { return p && typeof p.name === "string"; });
+      askConfirm("Add " + list.length + " project(s) from this backup? Projects with the same id are replaced.", function () {
+        list.forEach(function (p) {
+          p.id = String(p.id || newId());
+          p.subs = Array.isArray(p.subs) ? p.subs : [];
+          p.currentSubId = null;
+          // A picture from another copy's file storage can't be shown here
+          if (p.image && p.image.indexOf("data:") !== 0) { p.image = null; delete p.imageId; }
+          const at = projects.findIndex(function (x) { return x.id === p.id; });
+          if (at >= 0) projects[at] = p; else projects.push(p);
+        });
+        backupText.value = "";
+        backupMsg.textContent = "Restored " + list.length + " projects";
+        currentProjectId = null;
+        closeAllBoxes();
+        update();
+      }, "Restore");
+    }
+
+    // Save everything as a file (it goes to Downloads, or Files on an iPhone)
+    document.getElementById("save-backup-file").addEventListener("click", function () {
+      const text = JSON.stringify({ app: "project-planner", saved: new Date().toString(), projects: projects });
+      const file = new Blob([text], { type: "application/json" });
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(file);   // a temporary address for the file
+      const d = new Date();
+      link.download = "project-planner-backup-" + d.getFullYear() + "-" +
+        String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0") + ".json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(function () { URL.revokeObjectURL(link.href); }, 10000);
+      backupMsg.textContent = "Backup file saved";
+    });
+    // Open a backup file and add its projects
+    const backupFileInput = document.getElementById("backup-file-input");
+    document.getElementById("open-backup-file").addEventListener("click", function () { backupFileInput.click(); });
+    backupFileInput.addEventListener("change", function () {
+      const file = backupFileInput.files[0];
+      backupFileInput.value = "";
+      if (!file) return;
+      file.text().then(restoreFrom);
+    });
+
+    // ---------- 3m. The app part (PWA) ----------
+    // Register the service worker (sw.js), which lets the app open with no internet.
+    // It only works from a real web address (https://), not a file opened from your computer.
+    if ("serviceWorker" in navigator && location.protocol.indexOf("http") === 0) {
+      navigator.serviceWorker.register("sw.js").catch(function () { /* the app still works without it */ });
+    }
+    // Ask the browser to never clear this app's storage to free up space.
+    if (navigator.storage && navigator.storage.persist) {
+      navigator.storage.persist().catch(function () {});
+    }
+    // One-tap install, for browsers that offer it. (On iPhone: Share, then Add to Home Screen.)
+    let installPrompt = null;
+    const installBtn = document.getElementById("install-btn");
+    window.addEventListener("beforeinstallprompt", function (event) {
+      event.preventDefault();       // don't show the browser's own banner; use our button instead
+      installPrompt = event;
+      installBtn.classList.remove("hidden");
+    });
+    installBtn.addEventListener("click", function () {
+      if (!installPrompt) return;
+      installPrompt.prompt();
+      installPrompt = null;
+      installBtn.classList.add("hidden");
+    });
+    window.addEventListener("appinstalled", function () { installBtn.classList.add("hidden"); });
+
+    // ---------- Start up ----------
+    if (convertedOldData) save();
+    renderNewProjectPicker();   // the 4 type buttons in the "+ Project" box
+    render();
+    connectToCloud();           // part 3k: start syncing with your account, if there is one
+  </script>
+</body>
+</html>
